@@ -1,42 +1,45 @@
 import { describe, expect, it } from "vitest";
 
-import { besideFits, besideNoTaller, buttonsFit } from "../src/fit";
+import { marksThatFit, pillsAndMarks } from "../src/fit";
 
-describe("buttonsFit", () => {
-    // A main button with 12 px padding on each side and a 20 px icon 8 px from its label, and two 46 px icon buttons
-    // 8 px apart: 160 px besides the label.
-    it.each<[string, number, number, boolean]>([
-        ["with room to spare", 400, 200, true],
-        ["exactly as wide as its room", 400, 240, true],
-        ["within a measure's fraction of its room", 400, 240.005, true],
-        ["a pixel wider than its room", 400, 241, false],
-    ])("fits a label %s", (_name, width, label, fits) => {
-        expect(buttonsFit(width, 52, label, 2)).toBe(fits);
+describe("pillsAndMarks", () => {
+    // Pills 6 px apart on the 296 px line a 320 px card keeps for them, and marks of 24 px, 4 px apart.
+    const fit = (widths: number[]) => pillsAndMarks(widths, 296, 6, 24, 4);
+
+    it("keeps every pill in words when they fit, to the line's edge and within a measure's fraction of it", () => {
+        expect(fit([66, 128, 80])).toEqual({ words: 3, marks: 0 });
+        expect(fit([145, 145])).toEqual({ words: 2, marks: 0 });
+        expect(fit([145, 145.005])).toEqual({ words: 2, marks: 0 });
     });
 
-    it("counts only the icon buttons there are", () => {
-        expect(buttonsFit(300, 52, 190, 1)).toBe(true);
-        expect(buttonsFit(300, 52, 190, 2)).toBe(false);
+    it("keeps the pills that fit with a mark after them, and marks the rest", () => {
+        // 100 and 120 end at 226, which leaves 64 for marks after the gap: two of them.
+        expect(fit([100, 120, 90, 80, 70])).toEqual({ words: 2, marks: 2 });
+    });
+
+    it("gives up another pill when no mark fits after the last that would", () => {
+        // 140 and 140 end at 286, which leaves 4 after the gap. After one, 150 is left for both marks.
+        expect(fit([140, 140, 60])).toEqual({ words: 1, marks: 2 });
+    });
+
+    it("marks them all when not even the first pill fits beside a mark", () => {
+        expect(fit([280, 60, 60])).toEqual({ words: 0, marks: 3 });
+    });
+
+    it("keeps nothing when there is nothing", () => {
+        expect(fit([])).toEqual({ words: 0, marks: 0 });
     });
 });
 
-describe("besideFits", () => {
-    it.each<[string, number[], boolean]>([
-        ["no texts", [], true],
-        ["every word within the room", [100, 268], true],
-        ["one word a pixel over", [100, 269], false],
-    ])("with %s", (_name, needs, fits) => {
-        expect(besideFits(268, needs)).toBe(fits);
-    });
-});
-
-describe("besideNoTaller", () => {
-    it.each<[string, number, boolean]>([
-        ["lower beside", 100, true],
-        ["as tall either way", 120, true],
-        ["within a measure's fraction", 120.005, true],
-        ["a pixel taller beside", 121, false],
-    ])("keeps texts beside when %s", (_name, beside, fits) => {
-        expect(besideNoTaller(beside, 120)).toBe(fits);
+describe("marksThatFit", () => {
+    // Marks of 24 px, 4 px apart.
+    it.each<[string, number, number, number]>([
+        ["every mark that fits", 5, 120, 4],
+        ["all of them when there is room", 3, 136, 3],
+        ["one exactly as wide as its room", 2, 52, 2],
+        ["at least one, however narrow", 5, 10, 1],
+        ["none without problems", 0, 136, 0],
+    ])("draws %s", (_name, count, room, drawn) => {
+        expect(marksThatFit(count, room, 24, 4)).toBe(drawn);
     });
 });

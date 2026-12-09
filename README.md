@@ -6,18 +6,19 @@ with it, and its buttons.
 [![GitHub Release][releases-shield]][releases] [![GitHub Release Date][release-date-shield]][releases] [![Downloads][downloads-shield]][releases] [![Marketplace][marketplace-shield]][marketplace] [![License][license-shield]](LICENSE)
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/mowing-light.png#gh-light-mode-only" width="400" alt="A mower mowing, a ring with the task 46% done, the time left, the battery and the time elapsed beside it, and a large pause button">
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/mowing-dark.png#gh-dark-mode-only" width="400" alt="A mower mowing, a ring with the task 46% done, the time left, the battery and the time elapsed beside it, and a large pause button">
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/problems-light.png#gh-light-mode-only" width="400" alt="A paused mower with five problems as chips, an error, weak positioning, worn blades, rain and an update, with the error's text open below them and a button to dismiss it">
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/problems-dark.png#gh-dark-mode-only" width="400" alt="A paused mower with five problems as chips, an error, weak positioning, worn blades, rain and an update, with the error's text open below them and a button to dismiss it">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/mowing-light.png#gh-light-mode-only" width="400" alt="A mower mowing, its name and state at the top, a ring with the task 46% done, the time left, the battery and the time elapsed beside it, no problems, and a large pause button beside cancel and dock">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/mowing-dark.png#gh-dark-mode-only" width="400" alt="A mower mowing, its name and state at the top, a ring with the task 46% done, the time left, the battery and the time elapsed beside it, no problems, and a large pause button beside cancel and dock">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/problems-light.png#gh-light-mode-only" width="400" alt="A paused mower with its problems on one line, an error, weak positioning, worn blades and rain as pills and an update as an icon, with the error's popup open above them and a button in it to dismiss the error">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/problems-dark.png#gh-dark-mode-only" width="400" alt="A paused mower with its problems on one line, an error, weak positioning, worn blades and rain as pills and an update as an icon, with the error's popup open above them and a button in it to dismiss the error">
 </p>
 
 ## What is it?
 
 A custom card for a robotic lawn mower. It shows what the mower is doing and how far it has got, its battery, and when
-it last mowed. Whatever is wrong with it shows as chips, an error, weak positioning, worn blades, rain or a firmware
-update, and nothing shows while all is well. One large button does what makes sense now. It pauses while mowing,
-continues an unfinished task, or starts a new one. Cancel and dock sit beside it.
+it last mowed. Whatever is wrong with it shows as pills, an error, weak positioning, worn blades, rain or a firmware
+update, each opening its text in a popup. One large button does what makes sense now. It pauses while mowing,
+continues an unfinished task, or starts a new one. Cancel and dock sit beside it. Besides the full card there is a
+compact one without the ring or the picture, and a single line.
 
 The card needs only the mower's `lawn_mower` entity. It finds the rest on the mower's own device, the battery,
 charging and rain by Home Assistant's own device classes and the firmware by its update entity for any mower, and for a
@@ -46,26 +47,20 @@ works alongside a map of the mower, such as [ha-map-card](https://github.com/nat
 
 ## Options
 
-Every option can be set in the card's visual editor, except `height_mode`, `height` and `max_height`, which are set in
-YAML. In a sections view the layout tab sets the card's height. They are for where there is no layout tab, such as a
-masonry or panel view, or a stack or other card the card is inside, even in a sections view.
+Every option can be set in the card's visual editor.
 
-| Name                  | Type    | Description                                                                                                                                                                                                                                                                                                                                                                                      | Default                                                                         |
-| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `type`                | string  | `custom:mower-status-card`                                                                                                                                                                                                                                                                                                                                                                       | required                                                                        |
-| `entity`              | string  | The mower's `lawn_mower` entity                                                                                                                                                                                                                                                                                                                                                                  | required                                                                        |
-| `name`                | string  | Replaces the device's name                                                                                                                                                                                                                                                                                                                                                                       |                                                                                 |
-| `show_image`          | boolean | Show a picture of the mower when one is given or found. Without one the card shows a gauge                                                                                                                                                                                                                                                                                                       | `true`                                                                          |
-| `image`               | string  | A picture of your own, such as `/local/mower.png`. Replaces the one found                                                                                                                                                                                                                                                                                                                        |                                                                                 |
-| `image_variant`       | string  | For a Mammotion mower, `white` for the white model's picture where there is one                                                                                                                                                                                                                                                                                                                  | `default`                                                                       |
-| `show_cancel`         | boolean | Show the cancel button, or Home Assistant's stop for a mower that has none                                                                                                                                                                                                                                                                                                                       | `true`                                                                          |
-| `blade_warning_hours` | number  | The blades' limit in hours, for a mower that reports none of its own                                                                                                                                                                                                                                                                                                                             |                                                                                 |
-| `height_mode`         | string  | How tall the card is. `auto` fits its content, `fixed` keeps it at `height`, `max` lets it grow up to `max_height`. In `fixed` and `max` the notices scroll, while the mower's status, the buttons and the name under a picture stay in view, and the card never gets lower than those and one line of notices. A height in grid rows, set in the layout tab of a sections view, is used instead | `fixed` when `height` is set, `max` when only `max_height` is, otherwise `auto` |
-| `height`              | number  | The card's height in pixels, for `fixed`                                                                                                                                                                                                                                                                                                                                                         |                                                                                 |
-| `max_height`          | number  | The card's greatest height in pixels, for `max`                                                                                                                                                                                                                                                                                                                                                  |                                                                                 |
-| `row_step`            | string  | How the card rounds its height on automatic rows in a sections view, with `height_mode` `auto` or `max`. `full` rounds up to whole rows, `half` to half rows, which saves space but may leave the cards under it half a row off the rows of the sections beside it                                                                                                                               | `full`                                                                          |
-| `scroll_indicator`    | string  | How the notices show that there are more when they scroll in a card held to a height. `both` fades the edges where they run on and shows a thin scrollbar, `fade` only fades the edges, `scrollbar` only shows the scrollbar                                                                                                                                                                     | `both`                                                                          |
-| `entities`            | map     | The mower's other entities, only where they differ from what the card finds. See below                                                                                                                                                                                                                                                                                                           |                                                                                 |
+| Name                  | Type    | Description                                                                                                   | Default   |
+| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------- | --------- |
+| `type`                | string  | `custom:mower-status-card`                                                                                    | required  |
+| `entity`              | string  | The mower's `lawn_mower` entity                                                                               | required  |
+| `layout`              | string  | `full` with the ring or the picture, `compact` without them, or `line`, a single row. See [Layouts](#layouts) | `full`    |
+| `name`                | string  | Replaces the device's name                                                                                    |           |
+| `show_image`          | boolean | Show a picture of the mower when one is given or found, in the full layout. Without one the card shows a ring | `true`    |
+| `image`               | string  | A picture of your own, such as `/local/mower.png`. Replaces the one found                                     |           |
+| `image_variant`       | string  | For a Mammotion mower, `white` for the white model's picture where there is one                               | `default` |
+| `show_cancel`         | boolean | Show the cancel button, or Home Assistant's stop for a mower that has none                                    | `true`    |
+| `blade_warning_hours` | number  | The blades' limit in hours, for a mower that reports none of its own                                          |           |
+| `entities`            | map     | The mower's other entities, only where they differ from what the card finds. See below                        |           |
 
 Each key of `entities` is one of the slots below, and its value an entity id, or `none` to leave the slot out. A slot
 left out of `entities` uses what the card found.
@@ -98,8 +93,9 @@ editor, which shows what was found for each slot.
 
 ## What it shows
 
-- **The state**, in the integration's own words where they say more than Home Assistant's standard states, otherwise
-  in the card's or Home Assistant's, and whether the mower is charging.
+- **The state** beside the mower's name, in the integration's own words where they say more than Home Assistant's
+  standard states, otherwise in the card's or Home Assistant's, and whether the mower is charging. It is green while
+  mowing and red in an error.
 - **A ring** with the one number that matters now, which is the task's progress while a task is under way and the
   battery otherwise.
 - **While mowing**, the time left, the battery and the time elapsed. **Between tasks**, when it last mowed ("Last mowed
@@ -112,20 +108,20 @@ editor, which shows what was found for each slot.
   that can stop gets Home Assistant's **stop** in its place, also with a confirmation. **Dock** unless it is
   docked or charging. A button the mower can't use is left out, one it can't use now is greyed.
 
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/paused-light.png#gh-light-mode-only" width="510" alt="A mower paused 63% through its task while it charges, the ring with the task's progress and a large continue button">
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/paused-dark.png#gh-dark-mode-only" width="510" alt="A mower paused 63% through its task while it charges, the ring with the task's progress and a large continue button">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/paused-light.png#gh-light-mode-only" width="510" alt="A mower paused 63% through its task while it charges, the ring with the task's progress, the battery and the distance in total beside it, and a large continue button">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/paused-dark.png#gh-dark-mode-only" width="510" alt="A mower paused 63% through its task while it charges, the ring with the task's progress, the battery and the distance in total beside it, and a large continue button">
 
 ### Problems
 
-Each problem is a chip, the most severe first. The chip's text opens below the chips when it is chosen, and closes when
-it is chosen again. The most severe one opens by itself when a problem appears that hasn't been seen since the page
-was opened, so rain that comes and goes doesn't keep opening it. An error with a new time counts as new, and one without
-a time when its text is new.
+Each problem is a pill in its colour, the most severe first, on one line under the ring. Those that don't fit on it in
+words are icons after them, the last one with the number of problems it stands for. Pointing at a pill or an icon shows
+its text in a popup, a click or a tap keeps it open, and a click anywhere else closes it. With no problems the line says
+so.
 
 - **Error:** the last error for as long as the mower is in its error state, and otherwise for 24 hours after it happened
   by the error time sensor. Many mowers keep reporting their last error after it is over, such as a low battery while
-  they charge, so an error ends sooner once the mower starts mowing again, or when it is dismissed. Its text has a
-  button for that once the mower is out of its error state. The dismissal is remembered in this browser only, and a
+  they charge, so an error ends sooner once the mower starts mowing again, or when it is dismissed. Its popup has a
+  Dismiss button for that once the mower is out of its error state. The dismissal is remembered in this browser only, and a
   newer error shows again. A source prefix such as "mcu:" is dropped, and an error in several lines keeps them. A
   sensor's own word for no error, such as `no_error`, is no error, and an error from a list of codes shows as Home
   Assistant translates it. A mower in its error state with no error text gets a general error, or the integration's own
@@ -139,7 +135,7 @@ a time when its text is new.
 
 ### The picture
 
-With a picture of the mower the card shows it beside the state, greyed while the mower is unavailable. The picture is
+With a picture of the mower the full layout shows it in place of the ring, greyed while the mower is unavailable. The picture is
 the first of these that loads, in this order. The card's own `image`, the integration's picture entity, such as
 Sunseeker's, the mower entity's own picture, and for a Mammotion mower its model's picture from
 [ha-mammotion-assets](https://github.com/mikey0000/ha-mammotion-assets) when that is installed. A picture that didn't
@@ -151,41 +147,43 @@ is transparent at its corners, such as a cut-out photo of your mower. A picture 
 photo with the lawn in it, is shown as it is, with rounded corners.
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/picture-light.png#gh-light-mode-only" width="510" alt="A mowing mower with its photo beside the large state, the battery and the time left below it, a bar with the task 46% done and the time elapsed, a large pause button beside cancel and dock, and the name at the bottom">
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/picture-dark.png#gh-dark-mode-only" width="510" alt="A mowing mower with its photo beside the large state, the battery and the time left below it, a bar with the task 46% done and the time elapsed, a large pause button beside cancel and dock, and the name at the bottom">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/picture-light.png#gh-light-mode-only" width="510" alt="A mowing mower with its photo in place of the ring, the battery and the time left beside it, a bar with the task 46% done and the time elapsed, and a large pause button beside cancel and dock">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/picture-dark.png#gh-dark-mode-only" width="510" alt="A mowing mower with its photo in place of the ring, the battery and the time left beside it, a bar with the task 46% done and the time elapsed, and a large pause button beside cancel and dock">
 </p>
 
 Clicking the mower's name or picture opens its entity.
 
-## Sizes
+## Layouts
 
-In a sections view the card takes a whole section by default and can be made as narrow as half of one. A part goes to a
-line of its own only when it doesn't fit, never at a fixed width. The large button takes a row of its own when the
-longest label it can show doesn't fit beside cancel and dock, so it doesn't move when the mower's state changes. The ring
-or the picture moves above the texts, and the distance under the name, when a word beside them would break or the texts
-would be taller there than with them moved out. A day and a time are never broken apart from their own words, so "Last
-mowed" wraps before "Wed, 10/14 at 3:18 PM" does, and a number stays on the line of its unit.
-
-On automatic rows in a sections view, a card that `height_mode` doesn't keep to `height` ends on a whole row, so the
-cards under it stay on the rows, or with `row_step: half` on a half row. The space that takes goes between the mower's
-status and the notices, which keeps the buttons and the name under a picture at the bottom of the card. With
-`max_height`, it grows the same way up to that height rounded down to its rows, so it stays on the rows when it reaches
-it too.
-
-A card held to a height, by `height_mode` or by rows set in the layout tab, keeps every text of the mower's status to
-one line, cut short with an ellipsis when it is longer. As no word then tells whether they fit, a held card up to 250 px
-wide has the ring or the picture above the texts and the distance under the name, and a wider one beside them. It is
-never held lower than its status, its buttons and the name
-under a picture need at the narrowest its columns can be, which is 5 rows for a whole section and 6 for 11 columns or
-fewer. A height set by `height_mode` is also raised to what the card's own width needs, so a card inside another card
-fits too. A section's background or a theme can make a card narrower than its columns promise, and then rows set in the
-layout tab may need raising by hand.
+- **`full`**, the default, is the name and the state, the ring or the picture with the lines beside it, the problems,
+  and the buttons.
+- **`compact`** leaves out the ring and the picture. Under the name and the state is one line with the task's progress,
+  the time left and the battery, or between tasks the battery and when it last mowed, with the problems as icons at its
+  end. Under it is the task's progress bar, whose room stays when there is no task, and then the buttons.
+- **`line`** is a single row with the state and the task's progress, the battery, up to three problems as icons, and
+  the buttons as icons. Where it gets crowded, the battery goes first, then all problem icons but one, the dock button
+  and the cancel button, and only then is the state cut short.
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/narrow-light.png#gh-light-mode-only" width="270" alt="A narrow card, the ring beside the texts and the large button on a row of its own above cancel and dock">
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/narrow-dark.png#gh-dark-mode-only" width="270" alt="A narrow card, the ring beside the texts and the large button on a row of its own above cancel and dock">
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/very-narrow-light.png#gh-light-mode-only" width="210" alt="A very narrow card, the ring beside the name, state and times, which wrap to the room beside it, and the buttons below">
-<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/very-narrow-dark.png#gh-dark-mode-only" width="210" alt="A very narrow card, the ring beside the name, state and times, which wrap to the room beside it, and the buttons below">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/compact-light.png#gh-light-mode-only" width="510" alt="The compact layout, the name and the state at the top, a line with the task 46% done, the time left and the battery and a rain icon at its end, the progress bar, and the buttons">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/compact-dark.png#gh-dark-mode-only" width="510" alt="The compact layout, the name and the state at the top, a line with the task 46% done, the time left and the battery and a rain icon at its end, the progress bar, and the buttons">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/line-light.png#gh-light-mode-only" width="510" alt="The line layout, the state Mowing and 46% beside the disc, the battery, rain and update icons, and pause, cancel and dock as icon buttons">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/line-dark.png#gh-dark-mode-only" width="510" alt="The line layout, the state Mowing and 46% beside the disc, the battery, rain and update icons, and pause, cancel and dock as icon buttons">
+</p>
+
+Clicking the mower's name, or the state on a line, opens its entity.
+
+## Sizes
+
+The card is as tall as its layout and nothing else, so it doesn't jump when the mower's state changes or a problem
+comes. In a sections view `full` is 4 rows, `compact` 3 and `line` 1, which the layout tab can't change. Every text is
+one line, cut short with an ellipsis when it is longer. The card takes a whole section by default. `full` and `compact`
+can be made as narrow as three quarters of one, and `line` half. Under 400 px the ring and the picture get smaller, and
+on a very narrow card the large button leaves out its icon.
+
+<p>
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/narrow-light.png#gh-light-mode-only" width="330" alt="A card 320 pixels wide, the ring smaller beside the texts, and the large button beside cancel and dock">
+<img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/narrow-dark.png#gh-dark-mode-only" width="330" alt="A card 320 pixels wide, the ring smaller beside the texts, and the large button beside cancel and dock">
 </p>
 
 ## Examples
@@ -221,6 +219,16 @@ entity: lawn_mower.rosie
 show_image: false
 show_cancel: false
 ```
+
+## Upgrading from 1.x
+
+A card with `height_mode`, `height`, `max_height`, `row_step` or `scroll_indicator` shows an error that names them
+until they are removed. They have nothing in their place, as the card's height now follows its layout alone. A card
+that needs to be lower than the full layout's 4 rows can use `layout: compact` or `layout: line`.
+
+Everything else carries over. The problems are now pills whose text opens in a popup, rather than chips with a box of
+text under them, and a new problem no longer opens its text by itself. The mower's name is at the top of every layout,
+beside its state.
 
 ## Data
 
@@ -266,6 +274,8 @@ the file the Marketplace installs and is committed to the repository.
 | `src/editor.ts`            | The visual editor                                                             |
 | `src/slots.ts`             | Finding the mower's other entities, and the integrations' presets             |
 | `src/mower.ts`             | What the states mean, such as the large button, the problems and the pictures |
+| `src/fit.ts`               | How many problems fit in words, and how many icons stand for the rest         |
+| `src/look.ts`              | The parts the cards share, such as the header and the line                    |
 | `src/localize/languages/`  | The card's texts, one JSON file per language                                  |
 | `docs/screenshots.json`    | The made-up data the README's screenshots are taken from                      |
 | `tests/`                   | Tests, run with vitest                                                        |

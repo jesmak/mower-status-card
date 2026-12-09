@@ -1,17 +1,18 @@
 /**
- * A dashboard card for a robotic lawn mower: its state, battery and the task under way, what is wrong with it as chips,
- * and its buttons. With a picture of the mower it shows the picture, without one a gauge.
+ * A dashboard card for a robotic lawn mower: its state, battery and the task under way, what is wrong with it as pills
+ * or marks that open a popup, and its buttons. The full layout shows a picture of the mower when there is one and a
+ * gauge otherwise, the compact one leaves both out, and the line is a single row.
  *
  * The card finds the mower's companion entities on its own device (src/slots.ts). What it makes of them, such as which
- * button leads and what counts as a problem, is in src/mower.ts.
+ * button leads and what counts as a problem, is in src/mower.ts. Its height follows from its layout alone, not from its
+ * width or from what the mower is doing, so a problem coming or going never moves the cards under it.
  */
-import { LitElement, css, html, nothing } from "lit";
+import { LitElement, css, html, nothing, render } from "lit";
 import type { CSSResultGroup, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
 import {
     CARD_VERSION,
-    DEFAULT_SCROLL_INDICATOR,
     FEATURE_DOCK,
     FEATURE_PAUSE,
     FEATURE_START_MOWING,
@@ -21,17 +22,17 @@ import {
     TICK_MS,
 } from "./const";
 import "./editor";
-import { ScrollFade, fadeStyles, scrollIndicator, validScrollIndicator } from "./fade";
-import { besideFits, besideNoTaller, buttonsFit } from "./fit";
+import { marksThatFit, pillsAndMarks } from "./fit";
 import type { HassEntity, HomeAssistant } from "./hass";
-import { gridMinRows, heightCardSize, heightStyle, validHeight } from "./height";
-import { drawnScale, fillLimit, filledHeight, filledStyle, spareRoom, validRowStep } from "./rows";
 import { browserLanguage, translate, translateOwn } from "./localize/localize";
+import { lineRest, lookHeader, lookLine, measureLine } from "./look";
+import type { LineFit, LinePart } from "./look";
 import { hasTask, lastMowingEnd, lastMowingStart, mainAction, mammotionPictures, minutesOf, notices, numberOf } from "./mower";
 import type { MainAction } from "./mower";
 import { activityOf, domain, platformOf, presetOf, resolveSlots } from "./slots";
 import type { Preset } from "./slots";
-import type { MowerStatusCardConfig, Notice, Slot } from "./types";
+import { LAYOUTS, removedOptions } from "./types";
+import type { Layout, MowerStatusCardConfig, Notice, Slot } from "./types";
 
 console.info(
     `%c  MOWER-STATUS-CARD \n%c  ${CARD_VERSION}    `,
@@ -97,36 +98,6 @@ interface Action {
 }
 
 /**
- * The least height a held card needs, measured live with every text of the status on one line: its border and padding,
- * the status, one line of notices with the 4 px under it that keeps a focus ring clear of the scrolling edge, the
- * buttons, and under a picture the name. By the room its content has: wider than
- * 300 px with the buttons on one row, up to 300 px (the smaller ring or picture, and the buttons on two rows, the most
- * they take there, as Finnish's longest label needs) and up to 220 px (the picture or ring above the texts and the
- * footer's distance under the name too, as a held card has them there).
- */
-const HELD_MINIMUM = { picture: { wide: 246, narrow: 279, veryNarrow: 355 }, gauge: { wide: 216, narrow: 257, veryNarrow: 343 } };
-type WidthClass = keyof typeof HELD_MINIMUM.picture;
-
-/** What the main button's row on a line of its own adds: the 44 px row of icon buttons and the gap above it. */
-const BUTTON_ROW_PX = 52;
-
-/** The main button's icon, as its styles size it. */
-const MAIN_ICON_PX = 20;
-
-/** The texts beside the ring or the picture whose words must not break there. */
-const TOP_TEXTS = ".name, .state, .lines > div > span, .big-state, .sub .text, .below";
-
-/** The parts of the card that go to a line of their own when they don't fit beside the rest. */
-interface Splits {
-    /** The main button on a row of its own, the icon buttons under it. */
-    buttons: boolean;
-    /** The ring or the picture above the texts. */
-    top: boolean;
-    /** The distance under the name. */
-    footer: boolean;
-}
-
-/**
  * A number kept on the same line as its unit, "94 %" and "1 h 15 min", with a no-break space after each digit that is
  * followed by a space, as Home Assistant's formatted states and the translated durations have a plain one there.
  */
@@ -134,27 +105,63 @@ function withUnit(text: string): string {
     return text.replace(/(\d) (?=\S)/g, "$1\u00a0");
 }
 
-/** An element's height laid out at a width of the layout's pixels, its own width and flex left as they were after. */
-function heightAt(element: HTMLElement, width: number): number {
-    element.style.flex = "none";
-    element.style.width = `${width}px`;
-    const height = px(getComputedStyle(element).height);
-    element.style.flex = "";
-    element.style.width = "";
-    return height;
+/** The rows each layout takes in a sections view, from the narrowest width it is made for to the widest. */
+const ROWS: Record<Layout, number> = { full: 4, compact: 3, line: 1 };
+
+/** Each layout's least width in a sections view's columns: the full and compact ones need room for their buttons. */
+const MIN_COLUMNS: Record<Layout, number> = { full: 9, compact: 9, line: 6 };
+
+/** A sections view's row and the gap between two, in pixels. */
+const ROW_PX = 56;
+const ROW_GAP_PX = 8;
+
+/** The height of that many rows in pixels, the gaps between them included. */
+function heightOf(rows: number): number {
+    return rows * (ROW_PX + ROW_GAP_PX) - ROW_GAP_PX;
 }
 
-function px(value: string): number {
-    return Number.parseFloat(value) || 0;
-}
+/** Under this card width the padding is 12 px, as on every card, and the ring and the picture are smaller. */
+const NARROW_PX = 400;
+
+/** The full layout's pills: one line of them always kept, 6 px apart. */
+const PILL_GAP_PX = 6;
+
+/** A problem's mark, and the gap between two, as the styles draw them. */
+const MARK_PX = 24;
+const MARK_GAP_PX = 4;
+
+/** The most marks a line shows before anything else of it has to go. */
+const LINE_MARKS = 3;
+
+/**
+ * What a line gives up, one step at a time, while its main text is cut short: its marks down to the one that stands for
+ * them all, then the dock button, then cancel or stop. Only then is the text cut.
+ */
+const LINE_STEPS = 3;
+/** The step at which the line leaves out the dock button, and the one at which it leaves out cancel or stop. */
+const DOCK_STEP = 2;
+const STOP_STEP = 3;
+
+/**
+ * The room a step the line gave up needs beyond its own width before it comes back. Without it, a step that came back
+ * would cut the main text and go again, on and off.
+ */
+const LINE_ROOM_PX = 24;
+
+/** How far the popup keeps from its part and from the card's sides. */
+const TIP_GAP_PX = 6;
+
+/** Room for a measure read in fractions of a pixel, smaller than the 1/64 px a browser lays out in. */
+const SLACK_PX = 0.01;
+
+/** A part that opens a popup with the problems it stands for. */
+type Tipped = HTMLElement & { mowerTip?: Notice[] };
 
 @customElement("mower-status-card")
 export class MowerStatusCard extends LitElement {
     @property({ attribute: false }) public hass?: HomeAssistant;
     @property({ attribute: false }) public layout?: string;
     @state() private config?: MowerStatusCardConfig;
-    /** The chip whose text is open: an id, or null when the user closed it. */
-    @state() private selected: string | null = null;
     @state() private picture: string | null = null;
     /** The addresses, without their tokens, of pictures of the mower's own that turned out transparent and get a frame. */
     @state() private framedPictures = new Set<string>();
@@ -169,39 +176,34 @@ export class MowerStatusCard extends LitElement {
     @state() private lastStart: number | null = null;
     /** Dismissed errors by mower, for a browser that refuses to store them, such as in a private window. */
     @state() private dismissals = new Map<string, number>();
+    /** Whether the card is narrower than `NARROW_PX`, as last measured. */
+    @state() private narrow = false;
+    /** How many of the full layout's pills keep their words, and how many marks stand for the rest, as last measured. */
+    @state() private pillFit = { words: Infinity, marks: 0 };
+    /** How many marks the compact layout draws, as last measured. */
+    @state() private marksKept = Infinity;
+    /** The card's width and the compact status text that `marksKept` was measured for. */
+    private marksFor = "";
+    /** How the line's rest fits, as `measureLine()` measured it. */
+    @state() private lineFit: LineFit = { rest: "words", label: true };
+    /** How many of `LINE_STEPS` the line has given up, and the width each one freed. */
+    @state() private lineSteps = 0;
+    private lineFreed: number[] = [];
     private slots: Partial<Record<Slot, string>> = {};
     /** What the mower is doing, in Home Assistant's lawn_mower states, whatever words its integration uses. */
     private activity = "";
     private preset?: Preset;
     private notices: Notice[] = [];
-    private seenNotices = new Set<string>();
     private pictureKey?: string;
     private historyKey?: string;
     private ticker?: ReturnType<typeof setInterval>;
-    /** On automatic rows in a sections view, the height that ends the card on a whole row; 0 when it isn't set. */
-    @state() private filled = 0;
-    /** The room a whole row leaves over, put between the top part and the notices rather than under the buttons. */
-    @state() private spare = 0;
     private frame?: number;
-    /** The layout the card's measured width gives it, as its container queries switch; unknown before it is measured. */
-    @state() private widthClass?: WidthClass;
-    /** As last measured, what goes to a line of its own. */
-    @state() private splits: Splits = { buttons: false, top: false, footer: false };
-    /** A canvas to measure the labels of buttons not drawn now with, kept once there is one. */
-    private labels?: CanvasRenderingContext2D;
-    private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.fillRowsSoon());
+    /** What the popup is open for, and whether a click pinned it, so leaving with the pointer doesn't close it. */
+    private tipFor?: Tipped;
+    private tipPinned = false;
+    private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measureSoon());
     /** The ha-card the observer follows. The host is inline, so its own box never changes size for an observer. */
     private observed?: Element;
-
-    constructor() {
-        super();
-        // Fades the notices' edges while the card is held to a height, through the card's own lifecycle.
-        new ScrollFade(
-            this,
-            () => (this.heightStyle() ? this.renderRoot.querySelectorAll<HTMLElement>(".notices") : []),
-            () => scrollIndicator(this.config ?? {}, DEFAULT_SCROLL_INDICATOR),
-        );
-    }
 
     public static getConfigElement(): HTMLElement {
         return document.createElement("mower-status-card-editor");
@@ -213,77 +215,30 @@ export class MowerStatusCard extends LitElement {
     }
 
     public setConfig(config: MowerStatusCardConfig): void {
+        const language = browserLanguage();
         // An empty entity is the picker's stub when there is no lawn mower yet, and the card says so.
         if (!config || typeof config.entity !== "string" || (config.entity !== "" && domain(config.entity) !== "lawn_mower")) {
-            throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
+            throw new Error(translate(language, "common.invalid_configuration"));
         }
-        if (!validHeight(config)) {
-            throw new Error(translate(browserLanguage(), "common.invalid_height"));
+        const removed = removedOptions(config);
+        if (removed.length) {
+            throw new Error(translate(language, "common.removed_options").replace("{options}", removed.join(", ")));
         }
-        if (!validRowStep(config)) {
-            throw new Error(translate(browserLanguage(), "common.invalid_row_step"));
-        }
-        if (!validScrollIndicator(config)) {
-            throw new Error(translate(browserLanguage(), "common.invalid_scroll_indicator"));
+        if (config.layout != null && !LAYOUTS.includes(config.layout)) {
+            throw new Error(translate(language, "common.invalid_layout"));
         }
         this.config = { ...config };
     }
 
     public getCardSize(): number {
-        return heightCardSize(this.config ?? {}, 4, this.minimumHeight());
+        return ROWS[this.kind()];
     }
 
-    /**
-     * In a sections view the card takes a whole section by default and is never narrower than half of one, nor lower
-     * than its minimum. Home Assistant holds rows set in the layout tab to that minimum.
-     */
-    public getGridOptions(): Record<string, unknown> {
-        return { columns: 12, min_columns: 6, rows: "auto", min_rows: gridMinRows(this.minimumHeight()) };
-    }
-
-    /**
-     * The lowest the card goes when held to a height: the least it needs at the narrowest its columns can be, or at the
-     * width it is measured to have, whichever is more. The columns alone are what Home Assistant has before the card is
-     * drawn: a whole section counts as the narrow layout, 11 columns or fewer as the very narrow one. The width covers
-     * what they don't promise, such as a card inside another card, whose config has no columns of its own. Whether a
-     * picture is found is known only from the data, so unless the configuration turns the picture off, the minimum is
-     * the picture layout's, the taller. A wide card whose longest label puts the main button on a row of its own, as a
-     * larger font may, gets that row on top.
-     */
-    private minimumHeight(): number {
-        const sizes = this.config?.show_image === false ? HELD_MINIMUM.gauge : HELD_MINIMUM.picture;
-        const byColumns = sizes[this.columns() <= 11 ? "veryNarrow" : "narrow"];
-        const byWidth = this.widthClass
-            ? sizes[this.widthClass] + (this.widthClass === "wide" && this.splits.buttons ? BUTTON_ROW_PX : 0)
-            : 0;
-        return Math.max(byColumns, byWidth);
-    }
-
-    /**
-     * Keeps the layout the card's content width gives it, read in the frame that measures its rows, never in the
-     * observer's callback: a change there would resize the card while the observer is still running. A hidden card,
-     * with no width, keeps the last. Returns false when the layout changed.
-     */
-    private measureWidth(): boolean {
-        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
-        if (!card?.clientWidth) return true;
-        const style = getComputedStyle(card);
-        const width = card.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-        const widthClass: WidthClass = width <= 220 ? "veryNarrow" : width <= 300 ? "narrow" : "wide";
-        if (widthClass === this.widthClass) return true;
-        this.widthClass = widthClass;
-        return false;
-    }
-
-    /** The columns set in the layout tab, in either form Home Assistant has saved them, or a whole section. */
-    private columns(): number {
-        const config = this.config as { grid_options?: { columns?: unknown }; layout_options?: { grid_columns?: unknown } } | undefined;
-        const columns = config?.grid_options
-            ? config.grid_options.columns
-            : typeof config?.layout_options?.grid_columns === "number"
-              ? config.layout_options.grid_columns * 3
-              : undefined;
-        return typeof columns === "number" ? columns : 12;
+    /** The rows are the card's only height, so the layout tab can't change them, and each layout has its least width. */
+    public getGridOptions(): Record<string, number> {
+        const kind = this.kind();
+        const rows = ROWS[kind];
+        return { columns: 12, min_columns: MIN_COLUMNS[kind], rows, min_rows: rows, max_rows: rows };
     }
 
     /** "Yesterday" and a day-old error age on their own, so the card redraws itself while it is on the page. */
@@ -298,197 +253,8 @@ export class MowerStatusCard extends LitElement {
         clearInterval(this.ticker);
         this.resizes?.disconnect();
         this.observed = undefined;
+        this.hideTip();
         cancelAnimationFrame(this.frame ?? 0);
-    }
-
-    protected updated(): void {
-        // The message and the mower are drawn in ha-cards of their own, so the one followed changes with them.
-        const card = this.renderRoot.querySelector("ha-card") ?? undefined;
-        if (card !== this.observed) {
-            if (this.observed) this.resizes?.unobserve(this.observed);
-            if (card) this.resizes?.observe(card);
-            this.observed = card;
-        }
-        this.fillRowsSoon();
-    }
-
-    private fillRowsSoon(): void {
-        cancelAnimationFrame(this.frame ?? 0);
-        this.frame = requestAnimationFrame(() => {
-            // A layout that changes is drawn on the next render, which measures again. Rows filled to the one still drawn
-            // would hold the card at a wrong height for a frame.
-            if (this.measureWidth() && this.measureSplits()) {
-                this.fillRows();
-            }
-        });
-    }
-
-    /**
-     * Puts on a line of its own only what doesn't fit beside the rest. The main button goes on a row of its own when the
-     * longest label the mower can show wouldn't fit whole beside the icon buttons, so the row doesn't change with the
-     * mower's state. Unheld, the ring or the picture goes above the texts, and the distance under the name, when a word
-     * would break beside them or the texts would be taller there than with them moved out. Held, the texts are cut short
-     * on one line, so no word can tell: they are stacked in the very narrow layout, which the held minimum is measured
-     * for, so that a long name never needs more height than the card's columns promise. Returns false when a split changed.
-     */
-    private measureSplits(): boolean {
-        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
-        if (!card?.clientWidth) return true;
-        const scale = drawnScale(card);
-        const held = !!this.heightStyle();
-        const veryNarrow = this.widthClass === "veryNarrow";
-        const texts = held ? { top: veryNarrow, footer: veryNarrow } : this.measureTexts(card, scale);
-        const next: Splits = { buttons: this.measureButtons(card, scale), ...texts };
-        if (next.buttons === this.splits.buttons && next.top === this.splits.top && next.footer === this.splits.footer) {
-            return true;
-        }
-        this.splits = next;
-        return false;
-    }
-
-    /** Whether the main button needs a row of its own for the longest label the mower can show, measured in its font. */
-    private measureButtons(card: HTMLElement, scale: number): boolean {
-        const row = card.querySelector<HTMLElement>(".buttons");
-        const main = row?.querySelector<HTMLElement>(".button.main");
-        const mower = this.hass?.states[this.config?.entity ?? ""];
-        this.labels ??= document.createElement("canvas").getContext("2d") ?? undefined;
-        const context = this.labels;
-        const width = row ? row.getBoundingClientRect().width / scale : 0;
-        if (!main || !mower || !context || !width) return this.splits.buttons;
-        const style = getComputedStyle(main);
-        // The icon counts even where the very narrow layout hides it, so the row doesn't go back to one line as the card
-        // narrows past that width and split again just after.
-        const fixed = px(style.paddingLeft) + px(style.paddingRight) + MAIN_ICON_PX + px(style.columnGap);
-        // Chrome leaves the computed font shorthand empty, which a canvas ignores, keeping its own 10 px font.
-        context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        context.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
-        const features = Number(mower.attributes.supported_features ?? 0);
-        const actions: MainAction[] = [mainAction("mowing", features), "continue", "start"];
-        return actions.some(
-            (action) =>
-                !buttonsFit(width, fixed, context.measureText(this.text(this.mainLabel(action))).width, this.iconButtons(features, action)),
-        );
-    }
-
-    /**
-     * Whether the ring or the picture, and the footer's distance, are to go on a line of their own: when a word of the
-     * texts beside them would break there, or the texts beside them would be taller than with the part moved out. The
-     * words are measured with each text at its min-content width, its longest word, and the distance at its whole width.
-     * The heights are then measured with the texts laid out as they wrap, at the room beside the part and at the whole
-     * width. The top and the footer are held to their drawn heights meanwhile, so nothing around them moves. The room
-     * beside the ring or picture is the same stacked or not, as are the gaps and where a text starts on its line after an
-     * icon, so the measure never depends on what it decides.
-     */
-    private measureTexts(card: HTMLElement, scale: number): Pick<Splits, "top" | "footer"> {
-        const top = card.querySelector<HTMLElement>(".gauge-top, .picture-top");
-        const footer = card.querySelector<HTMLElement>(".footer");
-        const width = (element: Element) => element.getBoundingClientRect().width / scale;
-        const parts = [top, footer].filter((part): part is HTMLElement => !!part && width(part) > 0);
-        if (!parts.length) return { top: this.splits.top, footer: this.splits.footer };
-        // A computed height has six significant digits, which can fall short of the 1/64 px a browser lays out in, and a
-        // part held to that would shrink by a fraction while it is measured. So it is held to the 1/64 px it rounds to,
-        // its overflow clipped so that a text laid out wider than it gives nothing around it a scrollbar.
-        const heights = parts.map((part) => Math.round(px(getComputedStyle(part).height) * 64) / 64);
-        parts.forEach((part, index) => {
-            part.style.height = `${heights[index]}px`;
-            part.style.overflow = "hidden";
-        });
-        const needs = (texts: Element[]) =>
-            texts.map((text) => {
-                const line = (text.closest(".lines > div, .sub > span") ?? text.parentElement)!.getBoundingClientRect();
-                const box = text.getBoundingClientRect();
-                return (box.left - line.left + box.width) / scale;
-            });
-        const result = { top: this.splits.top, footer: this.splits.footer };
-        const side = top?.querySelector<HTMLElement>(".ring, .picture");
-        const info = top?.querySelector<HTMLElement>(".info");
-        const name = footer?.querySelector<HTMLElement>(".footer-name");
-        const distance = footer?.querySelector<HTMLElement>(".footer-distance");
-        const topRoom = top ? width(top) - (side ? px(getComputedStyle(side).width) : 0) - px(getComputedStyle(top).columnGap) : 0;
-        card.classList.add("measuring");
-        const topWords = top && parts.includes(top) ? besideFits(topRoom, needs([...top.querySelectorAll(TOP_TEXTS)])) : undefined;
-        const distanceWidth = distance ? width(distance) : 0;
-        const distanceHeight = distance ? px(getComputedStyle(distance).height) : 0;
-        const nameRoom = footer ? width(footer) - (distance ? distanceWidth + px(getComputedStyle(footer).columnGap) : 0) : 0;
-        const nameWords = footer && parts.includes(footer) ? besideFits(nameRoom, needs(name ? [name] : [])) : undefined;
-        card.classList.remove("measuring");
-        if (top && info && topWords !== undefined) {
-            const sideHeight = side ? px(getComputedStyle(side).height) : 0;
-            const beside = Math.max(sideHeight, heightAt(info, topRoom));
-            const stacked = sideHeight + px(getComputedStyle(top).rowGap) + heightAt(info, width(top));
-            result.top = !topWords || !besideNoTaller(beside, stacked);
-        }
-        if (footer && name && nameWords !== undefined) {
-            const beside = distance ? Math.max(distanceHeight, heightAt(name, nameRoom)) : 0;
-            const stacked = distance ? heightAt(name, width(footer)) + px(getComputedStyle(footer).rowGap) + distanceHeight : 0;
-            result.footer = !nameWords || !besideNoTaller(beside, stacked);
-        }
-        parts.forEach((part) => {
-            part.style.height = "";
-            part.style.overflow = "";
-        });
-        return result;
-    }
-
-    /** How many icon buttons are beside the main button: Cancel or Stop, and Dock unless the main button docks. */
-    private iconButtons(features: number, action: MainAction): number {
-        const stop = this.config?.show_cancel !== false && (!!this.slots.cancel || !!(features & FEATURE_STOP));
-        const dock = !!(features & FEATURE_DOCK) && action !== "dock";
-        return Number(stop) + Number(dock);
-    }
-
-    /**
-     * On automatic rows in a sections view, the card takes the whole rows its content needs, or the half rows with
-     * `row_step: half`, so the cards under it stay on the rows, up to the limit of a card that grows up to one. The
-     * content is measured to the end of the card's last
-     * part, never by the card's own height, which is at least the rows already taken. What a whole row leaves over goes
-     * between the top part and the notices, as their top margin, and is measured out of the content again each time.
-     * The notices take any height added beyond that, keeping the buttons and the footer at the bottom as when the card
-     * is held, so what they have grown past their own content is left out too, or a card whose notices get fewer would
-     * keep the rows it no longer needs.
-     */
-    private fillRows(): void {
-        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
-        const last = card && [...card.children].filter((part) => part.matches(".message, .buttons, .footer")).at(-1);
-        const limit = fillLimit(this.config ?? {}, this.layout, this.minimumHeight());
-        if (!card || !last || !card.clientWidth || !limit) {
-            if (this.filled) this.filled = 0;
-            if (this.spare) this.spare = 0;
-            return;
-        }
-        // Drawn distances are unscaled, as the paddings, borders and margins added to them are the layout's.
-        const scale = drawnScale(card);
-        const cardStyle = getComputedStyle(card);
-        const notices = this.renderRoot.querySelector<HTMLElement>(".notices");
-        const content =
-            (last.getBoundingClientRect().bottom - card.getBoundingClientRect().top) / scale +
-            px(cardStyle.paddingBottom) +
-            px(cardStyle.borderBottomWidth) -
-            (notices ? Math.max(0, px(getComputedStyle(notices).marginTop)) : 0);
-        let grown = 0;
-        if (notices) {
-            const box = notices.getBoundingClientRect();
-            const style = getComputedStyle(notices);
-            const lastNotice = notices.lastElementChild;
-            const room = lastNotice
-                ? (box.bottom - lastNotice.getBoundingClientRect().bottom) / scale - px(getComputedStyle(lastNotice).marginBottom)
-                : box.height / scale - px(style.paddingTop);
-            grown = Math.max(0, room - px(style.paddingBottom));
-        }
-        const filled = filledHeight(content - grown, this.config ?? {}, limit);
-        const spare = notices ? spareRoom(filled, content - grown) : 0;
-        if (filled !== this.filled) this.filled = filled;
-        if (spare !== this.spare) this.spare = spare;
-    }
-
-    private heightStyle(): string {
-        return heightStyle(this.config ?? {}, this.layout, this.minimumHeight());
-    }
-
-    /** The card's inline style: the height it is held to, or the rows it fills up to any limit, with their spare room above the notices. */
-    private cardStyle(): string {
-        const style = filledStyle(this.config ?? {}, this.layout, this.minimumHeight(), this.filled);
-        return this.filled ? `${style}; --mower-spare: ${this.spare}px` : style;
     }
 
     protected shouldUpdate(changed: PropertyValues): boolean {
@@ -513,7 +279,14 @@ export class MowerStatusCard extends LitElement {
         return [this.config.entity, ...Object.values(this.slots)].some((id) => previous.states[id] !== this.hass?.states[id]);
     }
 
-    protected willUpdate(): void {
+    protected willUpdate(changed: PropertyValues): void {
+        // A layout of its own measures anew from all it can show.
+        if (changed.has("config")) {
+            this.pillFit = { words: Infinity, marks: 0 };
+            this.marksKept = Infinity;
+            this.lineSteps = 0;
+            this.lineFreed = [];
+        }
         if (!this.hass || !this.config) {
             return;
         }
@@ -534,50 +307,274 @@ export class MowerStatusCard extends LitElement {
             // Another card of the same mower on the page may have dismissed a newer error since.
             dismissed: Math.max(storedDismissal(this.config.entity) ?? 0, this.dismissals.get(this.config.entity) ?? 0) || null,
         });
-        // A notice not seen since the page was opened opens the most severe one, even after the user closed the box. One
-        // that comes and goes, such as rain in showers, doesn't open it again.
-        // An error is new when its time is, or its text when it has no time, the others when their kind is.
-        const seenAs = (notice: Notice) => (notice.id === "error" ? `error|${notice.values.time || notice.values.text}` : notice.id);
-        const ids = new Set(found.map((notice) => notice.id));
-        const arrived = found.some((notice) => !this.seenNotices.has(seenAs(notice)));
-        if (arrived || (this.selected !== null && !ids.has(this.selected as Notice["id"]))) {
-            this.selected = arrived ? (found[0]?.id ?? null) : null;
+        // Other problems are measured anew, as theirs are other widths.
+        if (found.map((notice) => notice.id).join() !== this.notices.map((notice) => notice.id).join()) {
+            this.pillFit = { words: Infinity, marks: 0 };
+            this.marksKept = Infinity;
+            this.lineSteps = 0;
+            this.lineFreed = [];
         }
-        found.forEach((notice) => this.seenNotices.add(seenAs(notice)));
         this.notices = found;
         this.findPicture(mower);
         this.readHistory(mower);
+    }
+
+    protected updated(): void {
+        // An update already queued still runs after the card has left the page, and must not start watching again.
+        if (!this.isConnected) return;
+        const card = this.renderRoot.querySelector("ha-card") ?? undefined;
+        if (card !== this.observed) {
+            if (this.observed) this.resizes?.unobserve(this.observed);
+            if (card) this.resizes?.observe(card);
+            this.observed = card;
+        }
+        // The problems a popup is open for may have changed, or gone with the part it was open for.
+        if (this.tipFor) {
+            if (this.tipFor.isConnected && this.tipFor.mowerTip?.length) {
+                this.showTip(this.tipFor, this.tipPinned);
+            } else {
+                this.hideTip();
+            }
+        }
+        this.measureSoon();
+    }
+
+    private kind(): Layout {
+        return this.config?.layout ?? "full";
+    }
+
+    private measureSoon(): void {
+        cancelAnimationFrame(this.frame ?? 0);
+        this.frame = requestAnimationFrame(() => this.measure());
+    }
+
+    /**
+     * Measures what depends on the card's width, a step at a time: a change is drawn and measured again on the next
+     * render, so each measure sees the layout the one before it gave.
+     */
+    private measure(): void {
+        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
+        if (!card?.offsetWidth) return;
+        const narrow = card.offsetWidth < NARROW_PX;
+        if (narrow !== this.narrow) {
+            this.narrow = narrow;
+            return;
+        }
+        const kind = this.kind();
+        if (kind === "full") {
+            this.pillFit = this.measurePills(card);
+        } else if (kind === "compact") {
+            // Kept marks squeeze the text, so a wider card or a shorter text is measured again from all of them.
+            const status = `${card.offsetWidth} ${card.querySelector(".status-text")?.textContent ?? ""}`;
+            if (status !== this.marksFor && this.marksKept !== Infinity) {
+                this.marksFor = "";
+                this.marksKept = Infinity;
+                return;
+            }
+            this.marksFor = status;
+            this.marksKept = this.measureMarks(card);
+        } else {
+            this.measureLineSteps(card);
+        }
+    }
+
+    /**
+     * How many pills keep their words on the line, and how many marks stand for the rest, from every pill's width as it is
+     * laid out, out of sight past the ones in words.
+     */
+    private measurePills(card: HTMLElement): { words: number; marks: number } {
+        const box = card.querySelector<HTMLElement>(".pills");
+        const pills = [...(box?.querySelectorAll<HTMLElement>(".pill") ?? [])];
+        if (!box || !pills.length) return { words: Infinity, marks: 0 };
+        const fit = pillsAndMarks(
+            pills.map((pill) => pill.offsetWidth),
+            box.clientWidth,
+            PILL_GAP_PX,
+            MARK_PX,
+            MARK_GAP_PX,
+        );
+        return fit.words >= pills.length ? { words: Infinity, marks: 0 } : fit;
+    }
+
+    /** How many marks the compact line has room for once its text is whole, at least the one that stands for them all. */
+    private measureMarks(card: HTMLElement): number {
+        const line = card.querySelector<HTMLElement>(".status");
+        const text = line?.querySelector<HTMLElement>(".status-text");
+        if (!line || !text || !this.notices.length) return Infinity;
+        const gap = parseFloat(getComputedStyle(line).columnGap) || 0;
+        return marksThatFit(this.notices.length, line.clientWidth - text.scrollWidth - gap, MARK_PX, MARK_GAP_PX);
+    }
+
+    /**
+     * The line's rest goes to icons and then out as `measureLine()` decides. While the main text is still cut, the line
+     * gives up a step, remembering the width it freed, and takes the step back once the room beside the main text is that
+     * wide and `LINE_ROOM_PX` more. The rest takes whatever the main text leaves, so its width is that room.
+     */
+    private measureLineSteps(card: HTMLElement): void {
+        const fit = measureLine(card, this.lineFit);
+        if (fit.rest !== this.lineFit.rest || fit.label !== this.lineFit.label) {
+            this.lineFit = fit;
+            return;
+        }
+        const main = card.querySelector<HTMLElement>(".look-line-main");
+        const rest = card.querySelector<HTMLElement>(".look-line-rest");
+        if (!main || !rest) return;
+        if (main.scrollWidth > main.clientWidth + SLACK_PX) {
+            if (this.lineSteps < LINE_STEPS) {
+                this.lineFreed = [...this.lineFreed.slice(0, this.lineSteps), this.nextStepWidth(card)];
+                this.lineSteps += 1;
+            }
+        } else if (this.lineSteps > 0 && rest.clientWidth >= this.lineFreed[this.lineSteps - 1] + LINE_ROOM_PX) {
+            this.lineSteps -= 1;
+        }
+    }
+
+    /** What the line's next step frees: the marks but one, the dock button or the stop button, each with its gap. */
+    private nextStepWidth(card: HTMLElement): number {
+        const marks = card.querySelectorAll<HTMLElement>(".marks .mark");
+        const gap = (selector: string) => {
+            const part = card.querySelector<HTMLElement>(selector);
+            return part ? part.offsetWidth + parseFloat(getComputedStyle(part.parentElement!).columnGap || "0") : 0;
+        };
+        if (this.lineSteps === 0) return Math.max(0, marks.length - 1) * (MARK_PX + MARK_GAP_PX);
+        return gap(this.lineSteps === 1 ? ".line-buttons .dock" : ".line-buttons .stop");
     }
 
     protected render(): TemplateResult | typeof nothing {
         if (!this.hass || !this.config) {
             return nothing;
         }
+        const kind = this.kind();
         const mower = this.hass.states[this.config.entity];
+        const handlers = {
+            pointerover: this.onTipOver,
+            pointerout: this.onTipOut,
+            focusin: this.onTipFocus,
+            focusout: this.onTipBlur,
+        };
         if (!mower) {
             const message = this.config.entity
                 ? this.text("common.no_entity", { entity: this.config.entity })
                 : this.text("common.no_mower");
-            return html`<ha-card style=${this.cardStyle()}>
-                <div class="message">${message}</div>
+            return html`<ha-card class="message-card ${this.narrow ? "narrow" : ""}" style="height: ${heightOf(ROWS[kind])}px">
+                <div class="message" title=${message}>${message}</div>
             </ha-card>`;
         }
-        const unavailable = this.activity === "unavailable";
+        const classes = [
+            kind,
+            this.narrow ? "narrow" : "",
+            this.activity === "unavailable" ? "unavailable" : "",
+            kind === "line" ? `look-line look-fit-${this.lineFit.rest}` : "",
+        ].join(" ");
         return html`
             <ha-card
-                class=${[unavailable ? "unavailable" : "", this.heightStyle() ? "held" : ""].join(" ").trim()}
-                style=${this.cardStyle()}
+                class=${classes}
+                style="height: ${heightOf(ROWS[kind])}px"
                 lang=${this.language()}
+                @pointerover=${handlers.pointerover}
+                @pointerout=${handlers.pointerout}
+                @focusin=${handlers.focusin}
+                @focusout=${handlers.focusout}
+                @click=${this.tipClick}
             >
-                ${this.picture ? this.pictureLayout(mower) : this.gaugeLayout(mower)}
-                <div class="notices">${this.chips()}</div>
-                ${this.buttons(mower)} ${this.picture ? this.footer() : nothing}
+                ${kind === "line" ? this.lineLayout(mower) : kind === "compact" ? this.compactLayout(mower) : this.fullLayout(mower)}
+                <div class="tip" role="tooltip" hidden></div>
             </ha-card>
         `;
     }
 
-    /** Without a picture: a ring with the one number that matters now, the name and state beside it. */
-    private gaugeLayout(mower: HassEntity): TemplateResult {
+    /** The disc in the mower's state colour, its name, and its state as a pill. */
+    private header(mower: HassEntity): TemplateResult {
+        const tone = this.stateTone();
+        return html`<div class="look-header">
+            <span class="look-disc ${tone}"><ha-icon icon="mdi:robot-mower"></ha-icon></span>
+            <button class="look-title name" title=${this.name()} @click=${() => this.moreInfo(this.config!.entity)}>${this.name()}</button>
+            <span class="state-pill ${tone}">${this.stateText(mower)}</span>
+        </div>`;
+    }
+
+    /** Mowing in the success colour and an error in the error colour, anything else neutral. */
+    private stateTone(): string {
+        return this.activity === "mowing" ? "success" : this.activity === "error" ? "error" : "";
+    }
+
+    /** The header, the ring or the picture with the lines beside it, a line of pills, and the buttons. */
+    private fullLayout(mower: HassEntity): TemplateResult {
+        return html`
+            <i class="edge"></i>
+            ${this.header(mower)}
+            <i class="gap"></i>
+            ${this.picture ? this.pictureTop() : this.gaugeTop()}
+            <i class="gap"></i>
+            ${this.pills()}
+            <i class="gap"></i>
+            ${this.buttons(mower, false)}
+            <i class="edge"></i>
+        `;
+    }
+
+    /** The header, the status on one line with the problems as marks, the progress bar's room, and the buttons. */
+    private compactLayout(mower: HassEntity): TemplateResult {
+        const progress = hasTask(this.activity) ? numberOf(this.slotState("progress")) : null;
+        return html`
+            <i class="edge"></i>
+            ${this.header(mower)}
+            <i class="gap"></i>
+            <div class="status">${this.compactStatus(progress)} ${this.marks(this.marksKept)}</div>
+            <i class="gap small"></i>
+            <div class="bar-room">${progress !== null ? this.bar(progress) : nothing}</div>
+            <i class="gap"></i>
+            ${this.buttons(mower, false)}
+            <i class="edge"></i>
+        `;
+    }
+
+    /** The compact status: the task's progress, or the battery between tasks, first, then the rest in a quieter colour. */
+    private compactStatus(progress: number | null): TemplateResult {
+        const battery = this.hasValue("battery") ? this.text("common.battery_value", { battery: this.format("battery") }) : null;
+        let lead: string | null;
+        let rest: Array<string | null>;
+        if (progress !== null) {
+            const left = this.activity === "mowing" ? this.duration(minutesOf(this.slotState("time_left"))) : null;
+            lead = this.text("common.progress_done", { progress: this.percent(progress) });
+            rest = [left ? this.text("common.time_left", { time: left }) : null, battery];
+        } else {
+            lead = battery;
+            rest = [hasTask(this.activity) ? null : this.lastMowedText()];
+        }
+        const parts = rest.filter((part): part is string => !!part);
+        const title = [lead, ...parts].filter(Boolean).join(" · ");
+        return html`<span class="status-text" title=${title}
+            >${lead ? html`<b>${lead}</b>` : nothing}${parts.map(
+                (part, index) => html`<span class="quiet">${lead || index ? " · " : ""}${part}</span>`,
+            )}</span
+        >`;
+    }
+
+    /** One row: the disc, the state and the progress, the battery, the problems as marks, and the buttons as icons. */
+    private lineLayout(mower: HassEntity): TemplateResult {
+        const progress = hasTask(this.activity) ? numberOf(this.slotState("progress")) : null;
+        const main = progress !== null ? `${this.stateText(mower)} · ${this.percent(progress)}` : this.stateText(mower);
+        const parts: LinePart[] = this.hasValue("battery")
+            ? [
+                  {
+                      long: this.text("common.battery_value", { battery: this.format("battery") }),
+                      short: this.format("battery"),
+                      icon: this.batteryIcon(),
+                  },
+              ]
+            : [];
+        return html`
+            <span class="look-disc ${this.stateTone()}"><ha-icon icon="mdi:robot-mower"></ha-icon></span>
+            <button class="look-line-main name" title=${`${this.name()}: ${main}`} @click=${() => this.moreInfo(this.config!.entity)}>
+                ${main}
+            </button>
+            ${lineRest(parts, this.lineFit)} ${this.marks(this.lineSteps ? 1 : LINE_MARKS)} ${this.buttons(mower, true)}
+        `;
+    }
+
+    /** Without a picture: a ring with the one number that matters now, and the lines beside it. */
+    private gaugeTop(): TemplateResult {
         const task = hasTask(this.activity);
         const progress = task ? numberOf(this.slotState("progress")) : null;
         const battery = numberOf(this.slotState("battery"));
@@ -586,13 +583,13 @@ export class MowerStatusCard extends LitElement {
                 ? {
                       value: progress,
                       label: this.text("common.done"),
-                      color: this.activity === "mowing" ? "var(--success-color, #4caf50)" : "var(--primary-color)",
+                      color: this.activity === "mowing" ? "var(--success-color, #43a047)" : "var(--primary-color)",
                   }
                 : battery !== null
                   ? { value: battery, label: this.text("common.battery"), color: this.batteryColor(battery) }
                   : null;
         return html`
-            <div class="gauge-top${this.splits.top ? " stacked" : ""}">
+            <div class="top">
                 <div class="ring" style="--value: ${ring?.value ?? 0}; --ring-color: ${ring?.color ?? "var(--primary-color)"}">
                     <div>
                         ${
@@ -602,30 +599,24 @@ export class MowerStatusCard extends LitElement {
                         }
                     </div>
                 </div>
-                <div class="info">
-                    <button class="name" @click=${() => this.moreInfo(this.config!.entity)}>${this.name()}</button>
-                    <div class="state ${this.activity}">${this.stateText(mower)}</div>
-                    <div class="lines">${this.lines(progress !== null)}</div>
-                </div>
+                <div class="texts">${this.lines(progress !== null)}</div>
             </div>
         `;
     }
 
-    /** The lines under the state in the gauge layout. */
+    /** The lines beside the ring. */
     private lines(ringShowsProgress: boolean): TemplateResult[] {
         const lines: TemplateResult[] = [];
-        const line = (icon: string, content: string | TemplateResult, muted = false) =>
-            html`<div class=${muted ? "muted" : ""}><ha-icon icon=${icon}></ha-icon><span>${content}</span></div>`;
-        const battery = this.slotState("battery") ? this.format("battery") : null;
+        const battery = this.hasValue("battery") ? this.format("battery") : null;
         const elapsed = this.duration(minutesOf(this.slotState("elapsed")));
         if (this.activity === "mowing") {
             const left = this.duration(minutesOf(this.slotState("time_left")));
             if (left) {
-                lines.push(line("mdi:timer-sand", this.text("common.time_left", { time: left })));
+                lines.push(this.line("mdi:timer-sand", this.text("common.time_left", { time: left })));
             }
             if (battery && ringShowsProgress) {
                 lines.push(
-                    line(
+                    this.line(
                         "mdi:battery-outline",
                         elapsed
                             ? this.text("common.battery_elapsed", { battery, elapsed })
@@ -635,122 +626,229 @@ export class MowerStatusCard extends LitElement {
                 );
             } else if (elapsed) {
                 // The ring shows the battery, so the time elapsed goes on a line of its own.
-                lines.push(line("mdi:timer-outline", this.text("common.elapsed", { elapsed }), true));
+                lines.push(this.line("mdi:timer-outline", this.text("common.elapsed", { elapsed }), true));
             }
         } else if (hasTask(this.activity)) {
             if (battery && ringShowsProgress) {
-                lines.push(line(this.batteryIcon(), this.text("common.battery_value", { battery })));
+                lines.push(this.line(this.batteryIcon(), this.text("common.battery_value", { battery })));
             }
         } else {
             const mowed = this.lastMowedText();
             if (mowed) {
-                lines.push(line("mdi:history", mowed));
+                lines.push(this.line("mdi:history", mowed));
             }
         }
-        if (this.slotState("mileage") && this.activity !== "mowing") {
-            lines.push(line("mdi:map-marker-distance", this.text("common.mileage", { value: this.format("mileage") }), true));
+        if (this.hasValue("mileage") && this.activity !== "mowing") {
+            lines.push(this.line("mdi:map-marker-distance", this.text("common.mileage", { value: this.format("mileage") }), true));
         }
         return lines;
     }
 
-    /** With a picture: the picture, and the state large beside it with the battery and the task under it. */
-    private pictureLayout(mower: HassEntity): TemplateResult {
+    /** A line with its icon, cut short where it doesn't fit, with its whole text as its tooltip. */
+    private line(icon: string, content: string, quiet = false): TemplateResult {
+        return html`<div class="fact ${quiet ? "quiet" : ""}">
+            <ha-icon icon=${icon}></ha-icon><span title=${content}>${content}</span>
+        </div>`;
+    }
+
+    /** With a picture: the picture, and beside it the battery and the time left, the task's bar, and its progress or the last mowing. */
+    private pictureTop(): TemplateResult {
         const task = hasTask(this.activity);
         const progress = task ? numberOf(this.slotState("progress")) : null;
         const left = this.activity === "mowing" ? this.duration(minutesOf(this.slotState("time_left"))) : null;
         const elapsed = this.duration(minutesOf(this.slotState("elapsed")));
+        const battery = this.hasValue("battery") ? `${this.format("battery")}${this.chargingNote()}` : null;
+        const first = [battery, left ? this.text("common.time_left", { time: left }) : null].filter(Boolean).join(" · ");
         const below =
             progress !== null
                 ? elapsed && this.activity === "mowing"
                     ? this.text("common.progress_elapsed", { progress: this.percent(progress), elapsed })
                     : this.text("common.progress_done", { progress: this.percent(progress) })
-                : task
-                  ? null
-                  : this.lastMowedText();
+                : null;
+        const mileage =
+            this.hasValue("mileage") && this.activity !== "mowing" ? this.text("common.mileage", { value: this.format("mileage") }) : null;
         return html`
-            <div class="picture-top${this.splits.top ? " stacked" : ""}">
+            <div class="top">
                 <button class="picture ${this.pictureClass()}" @click=${() => this.moreInfo(this.config!.entity)}>
                     <img src=${this.picture!} alt=${this.name()} @load=${this.pictureLoaded} @error=${this.pictureFailed} />
                 </button>
-                <div class="info">
-                    <div class="big-state ${this.activity}">${this.stateText(mower, false)}</div>
-                    <div class="sub">
-                        ${
-                            this.slotState("battery")
-                                ? html`<span
-                                      ><ha-icon
-                                          class="battery ${this.batteryIcon().includes("charging") ? "charging" : ""}"
-                                          icon=${this.batteryIcon()}
-                                      ></ha-icon
-                                      ><span class="text">${this.format("battery")}${this.chargingNote()}</span></span
-                                  >`
-                                : nothing
-                        }
-                        ${
-                            left
-                                ? html`<span
-                                      ><ha-icon icon="mdi:timer-sand"></ha-icon
-                                      ><span class="text">${this.text("common.time_left", { time: left })}</span></span
-                                  >`
-                                : nothing
-                        }
-                    </div>
-                    ${
-                        progress !== null
-                            ? html`<div class="bar ${this.activity}"><i style="width: ${Math.min(100, Math.max(0, progress))}%"></i></div>`
-                            : nothing
-                    }
-                    ${below ? html`<div class="below">${below}</div>` : nothing}
+                <div class="texts">
+                    ${first ? this.line(battery ? this.batteryIcon() : "mdi:timer-sand", first) : nothing}
+                    ${progress !== null ? this.bar(progress) : nothing} ${below ? this.line("mdi:progress-check", below, true) : nothing}
+                    ${!task && this.lastMowedText() ? this.line("mdi:history", this.lastMowedText()!) : nothing}
+                    ${mileage ? this.line("mdi:map-marker-distance", mileage, true) : nothing}
                 </div>
             </div>
         `;
     }
 
-    private footer(): TemplateResult {
-        return html`<div class="footer${this.splits.footer ? " stacked" : ""}">
-            <button class="footer-name" @click=${() => this.moreInfo(this.config!.entity)}>${this.name()}</button>
-            ${
-                this.slotState("mileage") && this.activity !== "mowing"
-                    ? html`<span class="footer-distance">${this.text("common.mileage", { value: this.format("mileage") })}</span>`
-                    : nothing
-            }
+    /** The task's progress as a line, in the success colour while mowing. */
+    private bar(progress: number): TemplateResult {
+        return html`<div class="bar ${this.activity}"><i style="width: ${Math.min(100, Math.max(0, progress))}%"></i></div>`;
+    }
+
+    /**
+     * The full layout's problems as pills on their line, each opening a popup with its text. Those that don't fit in words
+     * are marks after them, and their pills are laid out out of sight, so they can still be measured. With no problems the
+     * line says so.
+     */
+    private pills(): TemplateResult {
+        if (!this.notices.length) {
+            return html`<div class="pills">
+                <span class="all-well"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${this.text("notice.none")}</span>
+            </div>`;
+        }
+        const words = Math.min(this.pillFit.words, this.notices.length);
+        return html`<div class="pills">
+            ${this.notices.map(
+                (notice, index) =>
+                    html`<button
+                        class="pill ${LEVEL_TONES[notice.level]} ${index >= words ? "aside" : ""}"
+                        data-tip
+                        tabindex=${index >= words ? -1 : 0}
+                        aria-hidden=${index >= words ? "true" : "false"}
+                        .mowerTip=${[notice]}
+                    >
+                        <ha-icon icon=${NOTICE_ICONS[notice.id]}></ha-icon>${this.noticeLabel(notice)}
+                    </button>`,
+            )}
+            ${this.marks(this.pillFit.marks, this.notices.slice(words))}
         </div>`;
     }
 
-    /** What is wrong, as chips. The selected one's text opens under them; selecting it again closes it. */
-    private chips(): TemplateResult | typeof nothing {
-        if (!this.notices.length) {
-            return nothing;
-        }
-        const open = this.notices.find((notice) => notice.id === this.selected);
-        return html`
-            <div class="chips">
-                ${this.notices.map(
-                    (notice) => html`
-                        <button
-                            class="chip ${notice.level} ${notice.id === this.selected ? "selected" : ""}"
-                            aria-expanded=${notice.id === this.selected}
-                            @click=${() => (this.selected = notice.id === this.selected ? null : notice.id)}
-                        >
-                            <ha-icon icon=${NOTICE_ICONS[notice.id]}></ha-icon>${this.chipLabel(notice)}
-                        </button>
-                    `,
-                )}
-            </div>
-            ${
-                open
-                    ? html`<div class="detail ${open.level}">
-                          <span>${this.chipText(open)}</span>
-                          ${
-                              this.dismissible(open)
-                                  ? html`<button class="dismiss" @click=${() => this.dismiss(open)}>${this.text("notice.dismiss")}</button>`
-                                  : nothing
-                          }
-                      </div>`
-                    : nothing
-            }
-        `;
+    /** Problems as marks, at most `max`, the last one standing for itself and the rest with a badge of their count. */
+    private marks(max: number, shown = this.notices): TemplateResult | typeof nothing {
+        if (!shown.length) return nothing;
+        const drawn = Math.max(1, Math.min(max, shown.length));
+        const groups = shown.slice(0, drawn - 1).map((notice) => [notice]);
+        groups.push(shown.slice(drawn - 1));
+        return html`<span class="marks">
+            ${groups.map(
+                (group) =>
+                    html`<button
+                        class="mark ${LEVEL_TONES[group[0].level]}"
+                        data-tip
+                        aria-label=${group.map((notice) => this.noticeLabel(notice)).join(", ")}
+                        .mowerTip=${group}
+                    >
+                        <ha-icon icon=${NOTICE_ICONS[group[0].id]}></ha-icon>
+                        ${group.length > 1 ? html`<span class="badge">${group.length}</span>` : nothing}
+                    </button>`,
+            )}
+        </span>`;
     }
+
+    private readonly onTipOver = (event: PointerEvent): void => {
+        if (event.pointerType === "touch" || this.tipPinned) return;
+        const target = (event.target as HTMLElement).closest<Tipped>("[data-tip]");
+        if (target && target !== this.tipFor) this.showTip(target, false);
+    };
+
+    private readonly onTipOut = (event: PointerEvent): void => {
+        if (this.tipPinned || !this.tipFor) return;
+        if (!this.tipFor.contains(event.relatedTarget as Node | null)) this.hideTip();
+    };
+
+    /** Focus leaving the part closes a popup it opened, unless the popup is pinned. */
+    private readonly onTipBlur = (event: FocusEvent): void => {
+        if (this.tipPinned || !this.tipFor) return;
+        if (!this.tipFor.contains(event.relatedTarget as Node | null)) this.hideTip();
+    };
+
+    /** A pill or a mark reached by the keyboard shows its popup, which Enter then pins. */
+    private readonly onTipFocus = (event: FocusEvent): void => {
+        const target = event.target as HTMLElement;
+        if (!target.matches(":focus-visible") || this.tipPinned) return;
+        const tipped = target.closest<Tipped>("[data-tip]");
+        if (tipped) this.showTip(tipped, false);
+    };
+
+    /**
+     * A click or a tap on a pill or a mark pins its popup, or closes it again, and opens nothing else. A click in a pinned
+     * popup is its own, for its buttons. Any other click closes it and goes on to whatever it opens.
+     */
+    private readonly tipClick = {
+        handleEvent: (event: MouseEvent): void => {
+            const element = event.target as HTMLElement;
+            if (element.closest(".tip")) return;
+            const target = element.closest<Tipped>("[data-tip]");
+            if (!target) {
+                this.hideTip();
+                return;
+            }
+            event.stopPropagation();
+            if (this.tipFor === target && this.tipPinned) {
+                this.hideTip();
+                return;
+            }
+            this.showTip(target, true);
+        },
+        capture: true,
+    };
+
+    /**
+     * Shows the popup under its part, or over it where the card has no room below, and inside the card's sides. Each
+     * problem is a block: its icon and name as its header, its text under that, and a button to dismiss an error the
+     * mower is past.
+     */
+    private showTip(target: Tipped, pinned: boolean): void {
+        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
+        const tip = card?.querySelector<HTMLElement>(":scope > .tip");
+        const shown = target.mowerTip;
+        if (!card || !tip || !shown?.length) return;
+        render(
+            shown.map(
+                (notice) =>
+                    html`<div class="tip-block ${LEVEL_TONES[notice.level]}">
+                        <div class="tip-title"><ha-icon icon=${NOTICE_ICONS[notice.id]}></ha-icon>${this.noticeLabel(notice)}</div>
+                        <div class="tip-text">${this.noticeText(notice)}</div>
+                        ${
+                            this.dismissible(notice)
+                                ? html`<div class="tip-buttons">
+                                      <button class="dismiss" @click=${() => this.dismiss(notice)}>${this.text("notice.dismiss")}</button>
+                                  </div>`
+                                : nothing
+                        }
+                    </div>`,
+            ),
+            tip,
+        );
+        tip.hidden = false;
+        tip.classList.toggle("pinned", pinned);
+        this.tipFor?.classList.remove("open");
+        target.classList.toggle("open", pinned);
+        this.tipFor = target;
+        this.tipPinned = pinned;
+        if (pinned) document.addEventListener("click", this.outsideClick, true);
+        // Drawn distances are unscaled, as a dialog opening draws the card scaled and the popup's place is the layout's.
+        const box = card.getBoundingClientRect();
+        const scale = card.offsetWidth ? box.width / card.offsetWidth : 1;
+        const part = target.getBoundingClientRect();
+        const width = tip.offsetWidth;
+        const height = tip.offsetHeight;
+        const centre = (part.left + part.width / 2 - box.left) / scale;
+        const below = (part.bottom - box.top) / scale + TIP_GAP_PX;
+        const above = (part.top - box.top) / scale - TIP_GAP_PX - height;
+        tip.style.left = `${Math.max(TIP_GAP_PX, Math.min(card.clientWidth - width - TIP_GAP_PX, centre - width / 2))}px`;
+        tip.style.top = `${below + height <= card.clientHeight || above < 0 ? below : above}px`;
+    }
+
+    private readonly hideTip = (): void => {
+        const tip = this.renderRoot.querySelector<HTMLElement>("ha-card > .tip");
+        if (tip) {
+            tip.hidden = true;
+            tip.classList.remove("pinned");
+        }
+        this.tipFor?.classList.remove("open");
+        this.tipFor = undefined;
+        this.tipPinned = false;
+        document.removeEventListener("click", this.outsideClick, true);
+    };
+
+    /** A click anywhere else on the page closes a pinned popup. One in the card is the card's own to handle. */
+    private readonly outsideClick = (event: MouseEvent): void => {
+        if (!event.composedPath().includes(this)) this.hideTip();
+    };
 
     /**
      * An error the mower is past but its sensor still reports, as Mammotion's low battery while it charges. One the
@@ -768,13 +866,14 @@ export class MowerStatusCard extends LitElement {
         } catch {
             // Kept for this page only, in dismissals.
         }
+        this.hideTip();
     }
 
-    private chipLabel(notice: Notice): string {
+    private noticeLabel(notice: Notice): string {
         return this.text(`notice.${notice.id}`, notice.values);
     }
 
-    private chipText(notice: Notice): string {
+    private noticeText(notice: Notice): string {
         const values = notice.values;
         switch (notice.id) {
             case "error": {
@@ -804,8 +903,12 @@ export class MowerStatusCard extends LitElement {
         }
     }
 
-    /** The big button, then Cancel and Dock as icons. A button the mower can't use is left out, one it can't use now is greyed. */
-    private buttons(mower: HassEntity): TemplateResult {
+    /**
+     * The main button, then cancel and dock as round icon buttons: on a line all three as icons, the dock and then the
+     * cancel button left out as the line gives them up. A button the mower can't use is left out, one it can't use now is
+     * greyed.
+     */
+    private buttons(mower: HassEntity, line: boolean): TemplateResult {
         const unavailable = this.activity === "unavailable";
         const features = Number(mower.attributes.supported_features ?? 0);
         const main = mainAction(this.activity, features);
@@ -815,37 +918,43 @@ export class MowerStatusCard extends LitElement {
             continue: { icon: "mdi:play-pause", enabled: !!this.slots.continue || !!(features & FEATURE_START_MOWING) },
             start: { icon: "mdi:play", enabled: !!(features & FEATURE_START_MOWING) },
         }[main];
+        const label = this.text(this.mainLabel(main));
+        const stop =
+            this.config!.show_cancel === false || (line && this.lineSteps >= STOP_STEP)
+                ? nothing
+                : this.slots.cancel
+                  ? this.stopButton("cancel", unavailable, () =>
+                        this.perform("button.press", this.slots.cancel!, { text: this.text("action.cancel_confirm") }),
+                    )
+                  : features & FEATURE_STOP
+                    ? this.stopButton("stop", unavailable, () =>
+                          this.perform("lawn_mower.stop", this.config!.entity, { text: this.text("action.stop_confirm") }),
+                      )
+                    : nothing;
+        const dock =
+            features & FEATURE_DOCK && main !== "dock" && !(line && this.lineSteps >= DOCK_STEP)
+                ? html`<button
+                      class="round dock"
+                      title=${this.text("action.dock")}
+                      aria-label=${this.text("action.dock")}
+                      ?disabled=${unavailable || this.activity === "docked" || this.charging()}
+                      @click=${() => this.perform("lawn_mower.dock", this.config!.entity)}
+                  >
+                      <ha-icon icon="mdi:home-import-outline"></ha-icon>
+                  </button>`
+                : nothing;
         return html`
-            <div class="buttons${this.splits.buttons ? " split" : ""}">
-                <button class="button main ${main}" ?disabled=${unavailable || !mainParts.enabled} @click=${() => this.main(main)}>
-                    <ha-icon icon=${mainParts.icon}></ha-icon>${this.text(this.mainLabel(main))}
+            <div class=${line ? "line-buttons" : "buttons"}>
+                <button
+                    class=${line ? "round main" : "main"}
+                    title=${label}
+                    aria-label=${label}
+                    ?disabled=${unavailable || !mainParts.enabled}
+                    @click=${() => this.main(main)}
+                >
+                    <ha-icon icon=${mainParts.icon}></ha-icon>${line ? nothing : html`<span>${label}</span>`}
                 </button>
-                ${
-                    this.config!.show_cancel === false
-                        ? nothing
-                        : this.slots.cancel
-                          ? this.stopButton("cancel", unavailable, () =>
-                                this.perform("button.press", this.slots.cancel!, { text: this.text("action.cancel_confirm") }),
-                            )
-                          : features & FEATURE_STOP
-                            ? this.stopButton("stop", unavailable, () =>
-                                  this.perform("lawn_mower.stop", this.config!.entity, { text: this.text("action.stop_confirm") }),
-                              )
-                            : nothing
-                }
-                ${
-                    features & FEATURE_DOCK && main !== "dock"
-                        ? html`<button
-                              class="button icon"
-                              title=${this.text("action.dock")}
-                              aria-label=${this.text("action.dock")}
-                              ?disabled=${unavailable || this.activity === "docked" || this.charging()}
-                              @click=${() => this.perform("lawn_mower.dock", this.config!.entity)}
-                          >
-                              <ha-icon icon="mdi:home-import-outline"></ha-icon>
-                          </button>`
-                        : nothing
-                }
+                ${stop} ${dock}
             </div>
         `;
     }
@@ -856,7 +965,7 @@ export class MowerStatusCard extends LitElement {
      */
     private stopButton(kind: "cancel" | "stop", unavailable: boolean, press: () => void): TemplateResult {
         return html`<button
-            class="button icon"
+            class="round stop"
             title=${this.text(`action.${kind}`)}
             aria-label=${this.text(`action.${kind}`)}
             ?disabled=${unavailable || !hasTask(this.activity)}
@@ -1063,12 +1172,12 @@ export class MowerStatusCard extends LitElement {
     }
 
     /** When it last mowed, or how long the history goes back without a mowing in it, so a shorter history isn't overstated. */
-    private lastMowedText(): string | TemplateResult | null {
+    private lastMowedText(): string | null {
         if (!this.lastMowed) {
             return null;
         }
         if ("end" in this.lastMowed) {
-            return this.markup("common.last_mowed", { when: this.whenMarkup(this.lastMowed.end) });
+            return this.text("common.last_mowed", { when: this.whenText(this.lastMowed.end) });
         }
         const days = Math.floor((Date.now() - this.lastMowed.since) / 86_400_000);
         // A day or less of history without mowing says nothing worth a line, and "over 1 days" isn't a sentence.
@@ -1109,16 +1218,6 @@ export class MowerStatusCard extends LitElement {
 
     private whenText(time: number): string {
         return this.text("when.format", this.whenParts(time));
-    }
-
-    /**
-     * The day and the time each stay whole, and the two together move to a line of their own before they part:
-     * "Leikkasi viimeksi" / "ke 14.10. klo 15.18", and only then "ke 14.10." / "klo 15.18".
-     */
-    private whenMarkup(time: number): TemplateResult {
-        const { day, time: clock } = this.whenParts(time);
-        const parts = { day: html`<span class="whole">${day}</span>`, time: html`<span class="whole">${clock}</span>` };
-        return html`<span class="when">${this.markup("when.format", parts)}</span>`;
     }
 
     /** "46 %" in Finnish, "46%" in English: each language's own way, as Home Assistant writes the battery. */
@@ -1222,6 +1321,11 @@ export class MowerStatusCard extends LitElement {
         return id ? this.hass?.states[id] : undefined;
     }
 
+    /** Whether a slot holds a number to show, as an unavailable or unknown sensor has none. */
+    private hasValue(slot: Slot): boolean {
+        return numberOf(this.slotState(slot)) !== null;
+    }
+
     private slotStates(): Partial<Record<Slot, HassEntity>> {
         return Object.fromEntries(
             Object.keys(this.slots)
@@ -1243,31 +1347,63 @@ export class MowerStatusCard extends LitElement {
         return translate(this.language(), key).replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
     }
 
-    /** Like text(), with markup in place of `{name}`. */
-    private markup(key: string, values: Record<string, string | TemplateResult>): TemplateResult {
-        const parts = translate(this.language(), key).split(/\{(\w+)\}/);
-        return html`${parts.map((part, index) => (index % 2 ? (values[part] ?? `{${part}}`) : part))}`;
-    }
-
     private language(): string {
         return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
     }
 
     static get styles(): CSSResultGroup {
         return [
+            lookHeader,
+            lookLine,
             css`
-                /* A column, so that with a height of its own the mower's status, the buttons and the footer stay put and the
-               notices between them scroll. */
+                /*
+                 * A column of the card's height, its rows', with a gap between each two parts. What the rows leave over
+                 * widens the gaps first, by up to 12 px each, and the edges above and below take the rest.
+                 */
                 ha-card {
                     box-sizing: border-box;
-                    /* ha-card's own transition covers every property, so the card would shrink slowly to the rows it fills. */
+                    /* ha-card's own transition covers every property, so the card would change size slowly. */
                     transition: none;
                     display: flex;
                     flex-direction: column;
-                    overflow: hidden;
+                    position: relative;
+                    padding: 16px;
                     container-type: inline-size;
-                    padding: 14px;
                     font-variant-numeric: tabular-nums;
+                }
+
+                ha-card.narrow {
+                    padding: 12px;
+                }
+
+                ha-card.line {
+                    flex-direction: row;
+                    padding: 12px;
+                }
+
+                .gap,
+                .edge {
+                    display: block;
+                    flex: none;
+                }
+
+                .gap {
+                    flex: 1000 0 12px;
+                    max-height: 24px;
+                }
+
+                .gap.small {
+                    flex-basis: 8px;
+                    max-height: 20px;
+                }
+
+                /* Four rows leave the full layout 12 px gaps, less beside a picture whose texts stand taller than it. */
+                .full .gap {
+                    flex-basis: 8px;
+                }
+
+                .edge {
+                    flex: 1 0 0;
                 }
 
                 button {
@@ -1280,80 +1416,124 @@ export class MowerStatusCard extends LitElement {
                     text-align: inherit;
                 }
 
+                button:focus-visible {
+                    outline: 2px solid var(--primary-color);
+                    outline-offset: 1px;
+                }
+
                 ha-icon {
                     --mdc-icon-size: 16px;
                     flex: none;
+                    display: flex;
                 }
 
                 .message {
-                    padding: 8px 2px;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    font-size: 13px;
+                    line-height: 20px;
                     color: var(--secondary-text-color);
+                }
+
+                .look-disc.success,
+                .look-disc.error {
+                    --look-state: var(--state);
+                }
+
+                .success {
+                    --state: var(--success-color, #43a047);
+                }
+
+                .error {
+                    --state: var(--error-color, #db4437);
+                }
+
+                .warning {
+                    --state: var(--warning-color, #ffa600);
                 }
 
                 .info {
+                    --state: var(--info-color, #039be5);
+                }
+
+                .unavailable .look-disc {
+                    opacity: 0.5;
+                }
+
+                /* The name opens the mower, and is underlined on hover as a text button is. */
+                .name {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                /* The state: a pill that shows, in its colour on a 15 % tint, or neutral. */
+                .state-pill {
+                    flex: none;
+                    max-width: 50%;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    font-size: 12px;
+                    line-height: 18px;
+                    padding: 0 8px;
+                    border-radius: 999px;
+                    color: var(--secondary-text-color);
+                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                }
+
+                .state-pill.success,
+                .state-pill.error {
+                    color: var(--state);
+                    background: color-mix(in srgb, var(--state) 15%, transparent);
+                }
+
+                /* The ring or the picture, and the lines beside it, each one line cut short. */
+                .top {
+                    flex: none;
+                    display: flex;
+                    align-items: center;
+                    gap: 14px;
                     min-width: 0;
                 }
 
-                .name {
-                    display: block;
-                    font-size: 17px;
-                    font-weight: 500;
-                    line-height: 1.3;
-                    overflow-wrap: anywhere;
-                }
-
-                .state {
-                    color: var(--secondary-text-color);
-                }
-
-                .state.mowing,
-                .big-state.mowing {
-                    color: var(--success-color, #4caf50);
-                }
-
-                .state.error,
-                .big-state.error {
-                    color: var(--error-color, #db4437);
-                }
-
-                /* The gauge layout. */
-                /* The row gap is the stacked layout's, so either gap measures the same stacked or not. */
-                .gauge-top {
-                    flex: none;
-                    display: flex;
-                    gap: 10px 14px;
-                    align-items: center;
-                }
-
                 .ring {
-                    --size: 92px;
+                    --size: 76px;
                     width: var(--size);
                     height: var(--size);
                     flex: none;
                     border-radius: 50%;
                     display: grid;
                     place-items: center;
-                    background: conic-gradient(var(--ring-color) calc(var(--value) * 1%), var(--secondary-background-color) 0);
+                    background: conic-gradient(
+                        var(--ring-color) calc(var(--value) * 1%),
+                        color-mix(in srgb, var(--secondary-text-color) 14%, transparent) 0
+                    );
                 }
 
                 .ring > div {
-                    width: calc(var(--size) - 16px);
-                    height: calc(var(--size) - 16px);
+                    width: calc(var(--size) - 14px);
+                    height: calc(var(--size) - 14px);
                     border-radius: 50%;
-                    background: var(--ha-card-background, var(--card-background-color));
+                    background: var(--ha-card-background, var(--card-background-color, #fff));
                     display: grid;
                     place-content: center;
+                    justify-items: center;
                     text-align: center;
                 }
 
                 .ring b {
-                    display: block;
                     font-size: 20px;
+                    line-height: 24px;
                     font-weight: 500;
                 }
 
                 .ring span {
                     font-size: 11px;
+                    line-height: 14px;
                     color: var(--secondary-text-color);
                 }
 
@@ -1362,63 +1542,81 @@ export class MowerStatusCard extends LitElement {
                     color: var(--secondary-text-color);
                 }
 
-                .lines {
-                    margin-top: 6px;
-                    font-size: 13px;
+                .narrow .ring {
+                    --size: 72px;
                 }
 
-                .lines div {
+                .narrow .ring b {
+                    font-size: 17px;
+                    line-height: 20px;
+                }
+
+                .texts {
+                    flex: 1 1 auto;
+                    min-width: 0;
                     display: flex;
+                    flex-direction: column;
+                    gap: 4px;
+                }
+
+                .fact {
+                    display: flex;
+                    align-items: center;
                     gap: 6px;
-                    align-items: flex-start;
+                    min-width: 0;
+                    font-size: 13px;
+                    line-height: 20px;
                 }
 
-                .when {
-                    display: inline-block;
-                }
-
-                .whole {
-                    white-space: nowrap;
-                }
-
-                .lines ha-icon,
-                .muted {
+                .fact ha-icon {
                     color: var(--secondary-text-color);
                 }
 
-                /* The picture layout. */
-                .picture-top {
-                    flex: none;
-                    display: grid;
-                    grid-template-columns: 120px minmax(0, 1fr);
-                    gap: 12px;
-                    align-items: center;
+                .fact > span {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .quiet {
+                    color: var(--secondary-text-color);
                 }
 
                 .picture {
-                    width: 120px;
-                    height: 96px;
+                    position: relative;
+                    flex: none;
+                    width: 100px;
+                    height: 76px;
                     display: flex;
                     align-items: center;
                     justify-content: center;
+                    border-radius: 10px;
+                }
+
+                .narrow .picture {
+                    width: 80px;
+                    height: 72px;
                 }
 
                 /* Mammotion's model pictures have transparent margins of their own, so they fill a framed box. A cut-out of the
-               mower's own gets the same box, with room around it. */
+                   mower's own gets the same box, with room around it. */
                 .picture.model,
                 .picture.framed {
-                    border-radius: 10px;
                     overflow: hidden;
                     background: radial-gradient(circle at 50% 60%, var(--divider-color), var(--secondary-background-color));
                 }
 
                 .picture.model img {
-                    width: 128px;
+                    width: 108px;
                     margin-top: 8px;
                 }
 
-                /* Any other picture is shown whole, with no frame, as it may well have a background of its own. The rounded
-               corners are the picture's own, and it sits in the middle of its box. */
+                .narrow .picture.model img {
+                    width: 88px;
+                }
+
+                /* Any other picture is shown whole, with no frame, as it may well have a background of its own. */
                 .picture.own img {
                     max-width: 100%;
                     max-height: 100%;
@@ -1426,8 +1624,8 @@ export class MowerStatusCard extends LitElement {
                 }
 
                 .picture.framed img {
-                    max-width: 100px;
-                    max-height: 76px;
+                    max-width: calc(100% - 16px);
+                    max-height: calc(100% - 12px);
                     border-radius: 0;
                 }
 
@@ -1435,323 +1633,349 @@ export class MowerStatusCard extends LitElement {
                     filter: grayscale(1) brightness(0.75);
                 }
 
-                /* A long state breaks where the language hyphenates it, never at any letter. */
-                .big-state {
-                    font-size: 22px;
-                    font-weight: 500;
-                    line-height: 1.2;
-                    hyphens: auto;
-                    overflow-wrap: break-word;
-                }
-
-                .sub {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 4px 12px;
-                    margin-top: 4px;
-                    font-size: 13px;
-                }
-
-                .sub > span {
-                    display: flex;
-                    align-items: center;
-                    gap: 4px;
-                }
-
-                /* An upright battery is drawn 4 px inside its 16 px icon, and with its charging bolt 1 px, so the drawn battery is
-               pulled into line with the texts under it, about 5 px from its number. */
-                .sub ha-icon.battery {
-                    margin: 0 -3px 0 -4px;
-                }
-
-                .sub ha-icon.battery.charging {
-                    margin: 0 0 0 -1px;
-                }
-
+                /* A progress line, 4 px on a 14 % tint, that slides to a new value. */
                 .bar {
-                    height: 6px;
-                    margin-top: 8px;
-                    border-radius: 3px;
+                    flex: none;
+                    height: 4px;
+                    border-radius: 2px;
                     overflow: hidden;
-                    background: var(--secondary-background-color);
+                    background: color-mix(in srgb, var(--secondary-text-color) 14%, transparent);
+                }
+
+                .texts .bar {
+                    margin: 4px 0;
                 }
 
                 .bar i {
                     display: block;
                     height: 100%;
-                    border-radius: 3px;
+                    border-radius: 2px;
                     background: var(--primary-color);
+                    transition:
+                        width 0.6s ease-out,
+                        background-color 0.6s ease-out;
                 }
 
                 .bar.mowing i {
-                    background: var(--success-color, #4caf50);
+                    background: var(--success-color, #43a047);
                 }
 
-                .below {
-                    margin-top: 4px;
-                    font-size: 12px;
-                    color: var(--secondary-text-color);
+                .bar-room {
+                    flex: none;
+                    height: 4px;
                 }
 
-                /* The name takes the room the distance leaves, so a long one, such as a device's serial number, wraps rather than
-               the distance, or in a held card is cut short. */
-                .footer-name {
-                    flex: 1 1 0;
-                    min-width: 0;
-                    overflow-wrap: anywhere;
-                }
-
-                .footer {
+                /* The compact status: one line, its text cut short before the marks at its end. */
+                .status {
                     flex: none;
                     display: flex;
-                    gap: 2px 8px;
-                    margin-top: 12px;
-                    font-size: 12px;
-                    color: var(--secondary-text-color);
+                    align-items: center;
+                    gap: 10px;
+                    height: 24px;
+                    min-width: 0;
                 }
 
-                /*
-                 * Notices. The padding, taken back by the margin, keeps a focused chip's or button's outline clear of the
-                 * scrolling sides and bottom. None at the top, where it would lie over the picture or ring above and take its taps.
-                 */
-                /* The room a whole row leaves over, when there is any, goes above the notices, under the top part. */
-                .notices {
+                .status-text {
                     flex: 1 1 auto;
-                    min-height: 0;
-                    overflow-y: auto;
-                    scrollbar-width: thin;
-                    margin: var(--mower-spare, 0px) -4px -4px;
-                    padding: 0 4px 4px;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    font-size: 13px;
+                    line-height: 20px;
                 }
 
-                .chips {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 6px;
-                    margin-top: 12px;
+                .status-text b {
+                    font-weight: 600;
                 }
 
-                .chip {
+                /* The full layout's line of pills, always kept, or of marks in their place. */
+                .pills {
+                    flex: none;
+                    position: relative;
                     display: flex;
                     align-items: center;
-                    gap: 5px;
-                    padding: 4px 10px;
+                    gap: 6px;
+                    height: 26px;
+                    min-width: 0;
+                }
+
+                /* Pills that open a popup, as card-look.md has them: measured as pills that choose, in their status's colour. */
+                .pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    box-sizing: border-box;
+                    height: 26px;
+                    padding: 3px 10px 3px 8px;
                     border: 1px solid transparent;
                     border-radius: 999px;
                     font-size: 12px;
-                    color: var(--notice);
-                    background: color-mix(in srgb, var(--notice) 18%, transparent);
-                }
-
-                .chip.selected {
-                    border-color: currentColor;
-                }
-
-                .chip.red,
-                .detail.red {
-                    --notice: var(--error-color, #db4437);
-                }
-
-                .chip.amber,
-                .detail.amber {
-                    --notice: var(--warning-color, #ffa600);
-                }
-
-                .chip.blue,
-                .detail.blue {
-                    --notice: var(--info-color, #039be5);
-                }
-
-                /* An integration's error can come in steps, one per line. */
-                .detail {
-                    display: flex;
-                    flex-wrap: wrap;
-                    align-items: baseline;
-                    gap: 6px 12px;
-                    white-space: pre-line;
-                    margin-top: 8px;
-                    padding: 9px 11px;
-                    border-radius: 8px;
-                    font-size: 13px;
-                    background: color-mix(in srgb, var(--notice) 15%, transparent);
-                    overflow-wrap: anywhere;
-                }
-
-                /* Beside a text short enough to share its line, else on a line of its own, at the right either way. */
-                .dismiss {
-                    margin-left: auto;
-                    padding: 2px 10px;
-                    border: 1px solid currentColor;
-                    border-radius: 999px;
-                    font-size: 12px;
-                    color: var(--notice);
-                }
-
-                /* Held to a height, every text of the status keeps to one line, cut short when it is longer, so the status is as
-                   tall with any texts as the minimum the card gives Home Assistant for its width. */
-                .held .name,
-                .held .state,
-                .held .lines div > span,
-                .held .big-state,
-                .held .sub .text,
-                .held .below,
-                .held .footer-name {
+                    line-height: 18px;
                     white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
+                    color: var(--primary-text-color);
+                    background: color-mix(in srgb, var(--state) 15%, transparent);
                 }
 
-                /* A button is as wide as its text, even as a block, so the name is held to the width it has. */
-                .held .name {
-                    max-width: 100%;
+                .pill ha-icon,
+                .mark ha-icon {
+                    color: var(--state);
                 }
 
-                .held .sub {
-                    flex-wrap: nowrap;
+                /* While marks stand in their place: laid out out of sight, so their widths can still be measured. */
+                .pill.aside {
+                    position: absolute;
+                    visibility: hidden;
+                    pointer-events: none;
                 }
 
-                .held .sub > span {
-                    min-width: 0;
+                .pill.open,
+                .mark.open {
+                    border-color: var(--state);
                 }
 
-                /* Buttons. */
+                .all-well {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    height: 26px;
+                    font-size: 12px;
+                    line-height: 18px;
+                    color: var(--secondary-text-color);
+                }
+
+                .all-well ha-icon {
+                    color: var(--success-color, #43a047);
+                }
+
+                /* The marks: a pill's tint in a 24 px circle with only its icon, the last one with a badge of its count. */
+                .marks {
+                    flex: none;
+                    display: flex;
+                    gap: 4px;
+                }
+
+                .mark {
+                    position: relative;
+                    display: grid;
+                    place-items: center;
+                    box-sizing: border-box;
+                    width: 24px;
+                    height: 24px;
+                    border: 1px solid transparent;
+                    border-radius: 50%;
+                    background: color-mix(in srgb, var(--state) 15%, transparent);
+                }
+
+                .badge {
+                    position: absolute;
+                    top: -4px;
+                    right: -5px;
+                    min-width: 14px;
+                    height: 14px;
+                    box-sizing: border-box;
+                    padding: 0 3px;
+                    border-radius: 999px;
+                    font-size: 10px;
+                    line-height: 14px;
+                    font-weight: 700;
+                    text-align: center;
+                    color: var(--ha-card-background, var(--card-background-color, #fff));
+                    background: var(--state);
+                }
+
+                /* The buttons: the main one a filled pill in the primary colour, cancel and dock round, all 44 px. */
                 .buttons {
                     flex: none;
                     display: flex;
                     gap: 8px;
-                    margin-top: 12px;
+                    min-width: 0;
                 }
 
-                .button {
+                .main {
+                    flex: 1 1 auto;
+                    min-width: 0;
+                    height: 44px;
                     display: flex;
                     align-items: center;
                     justify-content: center;
                     gap: 8px;
-                    min-height: 44px;
                     padding: 0 12px;
-                    border-radius: 10px;
-                    background: var(--secondary-background-color);
-                }
-
-                .button ha-icon {
+                    border-radius: 999px;
+                    font-weight: 500;
+                    color: var(--text-primary-color, #fff);
+                    background: var(--primary-color);
                     --mdc-icon-size: 20px;
                 }
 
-                .button.main {
-                    flex: 1;
+                .main span {
                     min-width: 0;
-                    background: var(--primary-color);
-                    color: var(--text-primary-color, #fff);
-                    font-weight: 500;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
                 }
 
-                .button.main.pause {
-                    background: var(--success-color, #4caf50);
+                .round {
+                    flex: none;
+                    display: grid;
+                    place-items: center;
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 50%;
+                    color: var(--primary-text-color);
+                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                    --mdc-icon-size: 20px;
                 }
 
-                .button.icon {
-                    width: 46px;
+                .round.stop {
+                    background: color-mix(in srgb, var(--error-color, #db4437) 15%, transparent);
+                }
+
+                .round.main {
                     padding: 0;
+                    color: var(--text-primary-color, #fff);
+                    background: var(--primary-color);
                 }
 
-                .button:disabled {
-                    opacity: 0.35;
+                button:disabled {
+                    opacity: 0.38;
                     cursor: default;
                 }
 
-                /* The main button on a row of its own when its longest label doesn't fit beside the icon buttons, as measured. */
-                .buttons.split {
-                    flex-wrap: wrap;
-                }
-
-                .buttons.split .button.main {
-                    flex-basis: 100%;
-                }
-
-                .buttons.split .button.icon {
-                    flex: 1;
-                }
-
-                /* The ring or the picture above the texts when a word of theirs would break beside it or they would be taller
-                   there, as measured, and in a held card in the very narrow layout. */
-                .gauge-top.stacked {
-                    flex-direction: column;
-                    align-items: flex-start;
-                }
-
-                /* The texts as wide as the card, so a held one is cut at its edge rather than running past it. */
-                .gauge-top.stacked .info {
-                    align-self: stretch;
-                }
-
-                .picture-top.stacked {
-                    grid-template-columns: minmax(0, 1fr);
-                }
-
-                /* The distance under the name when the name's longest word doesn't fit beside it or the name would be taller
-                   there, as measured. */
-                .footer.stacked {
-                    flex-direction: column;
-                }
-
-                /* Measuring: each text at its longest word, never broken inside one, and the distance whole on one line. */
-                ha-card.measuring :is(.name, .state, .lines > div > span, .big-state, .sub .text, .below, .footer-name) {
-                    flex: none;
-                    width: min-content;
-                    overflow-wrap: normal;
-                    hyphens: manual;
-                }
-
-                ha-card.measuring .footer-distance {
-                    flex: none;
-                    width: max-content;
-                }
-
-                /* A narrow card: smaller ring and picture, so the texts keep their room. */
-                @container (max-width: 300px) {
-                    .ring {
-                        --size: 76px;
-                    }
-
-                    .ring b {
-                        font-size: 17px;
-                    }
-
-                    .picture-top {
-                        grid-template-columns: 72px minmax(0, 1fr);
-                        gap: 10px;
-                    }
-
-                    .picture {
-                        width: 72px;
-                        height: 64px;
-                    }
-
-                    .picture.model img {
-                        width: 80px;
-                    }
-
-                    .picture.framed img {
-                        max-width: 60px;
-                        max-height: 52px;
-                    }
-
-                    .big-state {
-                        font-size: 17px;
-                    }
-                }
-
-                /* A very narrow card, a half of a phone's section: the main button without its icon. */
-                @container (max-width: 220px) {
-                    .button.main ha-icon {
+                /* Where the card is too narrow for the main button's words beside its icon, the icon goes first. A card of 260 px. */
+                @container (max-width: 234px) {
+                    .main ha-icon {
                         display: none;
                     }
                 }
+
+                /* The line: the shared one, with its marks and its buttons as 32 px icons at its end. */
+                .line-buttons {
+                    flex: none;
+                    display: flex;
+                    gap: 6px;
+                }
+
+                .line-buttons .round {
+                    width: 32px;
+                    height: 32px;
+                    --mdc-icon-size: 18px;
+                }
+
+                .look-line-main.name {
+                    color: var(--primary-text-color);
+                }
+
+                /* The tooltip box with 8 px of padding, as hosts-overview-card's blocks: a problem's icon and name above its text. */
+                .tip {
+                    position: absolute;
+                    z-index: 2;
+                    width: min(240px, calc(100% - 12px));
+                    box-sizing: border-box;
+                    padding: 8px;
+                    border-radius: 8px;
+                    font-size: 11px;
+                    line-height: 15px;
+                    white-space: normal;
+                    color: var(--primary-text-color);
+                    background: var(--card-background-color, #fff);
+                    border: 1px solid var(--divider-color);
+                    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+                    pointer-events: none;
+                }
+
+                .tip[hidden] {
+                    display: none;
+                }
+
+                .tip.pinned {
+                    pointer-events: auto;
+                }
+
+                .tip-block + .tip-block {
+                    margin-top: 8px;
+                }
+
+                .tip-title {
+                    display: flex;
+                    align-items: center;
+                    gap: 4px;
+                    margin-bottom: 4px;
+                    font-weight: 600;
+                    --mdc-icon-size: 13px;
+                }
+
+                .tip-title ha-icon {
+                    color: var(--state);
+                }
+
+                .tip-text {
+                    white-space: pre-line;
+                    overflow-wrap: anywhere;
+                }
+
+                .tip-buttons {
+                    display: flex;
+                    justify-content: flex-end;
+                    margin-top: 6px;
+                }
+
+                .dismiss {
+                    font-size: 11px;
+                    line-height: 15px;
+                    padding: 1px 8px;
+                    border: 1px solid var(--divider-color);
+                    border-radius: 999px;
+                }
+
+                @media (hover: hover) {
+                    .name:hover {
+                        text-decoration: underline;
+                    }
+
+                    .picture::after {
+                        content: "";
+                        position: absolute;
+                        inset: 0;
+                        border-radius: inherit;
+                        pointer-events: none;
+                    }
+
+                    .picture:hover::after {
+                        background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                    }
+
+                    .pill:not(.open):hover,
+                    .mark:not(.open):hover,
+                    .dismiss:hover {
+                        border-color: var(--secondary-text-color);
+                    }
+
+                    .main:not(:disabled):hover {
+                        filter: brightness(1.1);
+                    }
+
+                    .round:not(.main):not(.stop):not(:disabled):hover {
+                        background: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+                    }
+
+                    .round.stop:not(:disabled):hover {
+                        background: color-mix(in srgb, var(--error-color, #db4437) 26%, transparent);
+                    }
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .bar i {
+                        transition: none;
+                    }
+                }
             `,
-            fadeStyles,
         ];
     }
 }
+
+/** A problem's level as the class of its colour. */
+const LEVEL_TONES: Record<Notice["level"], string> = { red: "error", amber: "warning", blue: "info" };
 
 const NOTICE_ICONS: Record<Notice["id"], string> = {
     error: "mdi:alert-circle-outline",

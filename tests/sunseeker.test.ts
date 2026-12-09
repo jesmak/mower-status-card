@@ -104,7 +104,7 @@ describe("the Sunseeker preset", () => {
     it("pauses a working mower, and takes its normal error and dry rain sensor for nothing wrong", async () => {
         const element = await card(sunseeker({ "lawn_mower.ville": { state: "working" } }), { show_image: false });
         expect(text(element.shadowRoot!.querySelector(".buttons button"))).toBe("Tauko");
-        expect(element.shadowRoot!.querySelector(".chips")).toBeNull();
+        expect(element.shadowRoot!.querySelector(".pill")).toBeNull();
     });
 
     it("shows a charging mower as charging once, though it has no charging sensor", async () => {
@@ -112,7 +112,7 @@ describe("the Sunseeker preset", () => {
         // The integration's own word for its charging state, as Home Assistant formats it.
         state.formatEntityState = (entity) => (entity.state === "charging" ? "Lataa" : entity.state);
         const element = await card(state, { show_image: false });
-        expect(text(element.shadowRoot!.querySelector(".state"))).toBe("Lataa");
+        expect(text(element.shadowRoot!.querySelector(".state-pill"))).toBe("Lataa");
         expect(element.shadowRoot!.querySelectorAll(".buttons button")[1].hasAttribute("disabled")).toBe(true);
     });
 
@@ -127,7 +127,7 @@ describe("the Sunseeker preset", () => {
             // The integration's own words for its states, as Home Assistant formats them.
             state.formatEntityState = (entity) => words[entity.state] ?? entity.state;
             const element = await card(state, { show_image: false });
-            expect(text(element.shadowRoot!.querySelector(".state"))).toBe(expected);
+            expect(text(element.shadowRoot!.querySelector(".state-pill"))).toBe(expected);
             element.remove();
         }
     });
@@ -139,18 +139,19 @@ describe("the Sunseeker preset", () => {
         state.formatEntityState = (entity) => (entity.state === "standby" ? "Bereitschaft" : entity.state);
         state.localize = (key) => (key === "component.lawn_mower.entity_component._.state.idle" ? "Untätig" : "");
         const element = await card(state, { show_image: false });
-        expect(text(element.shadowRoot!.querySelector(".state"))).toBe("Untätig");
+        expect(text(element.shadowRoot!.querySelector(".state-pill"))).toBe("Untätig");
     });
 
     it("shows an older Sunseeker's error text, put in place of its state, as its error", async () => {
         const element = await card(sunseeker({ "lawn_mower.ville": { state: "Leikkuri on jumissa" } }), { show_image: false });
-        expect(text(element.shadowRoot!.querySelector(".state"))).toBe("Virhe");
-        expect(text(element.shadowRoot!.querySelector(".detail"))).toBe("Leikkuri on jumissa");
+        expect(text(element.shadowRoot!.querySelector(".state-pill"))).toBe("Virhe");
+        element.shadowRoot!.querySelector<HTMLElement>(".pill")!.click();
+        expect(text(element.shadowRoot!.querySelector(".tip .tip-text"))).toBe("Leikkuri on jumissa");
     });
 
     it("takes the rain sensor's wet for rain", async () => {
         const element = await card(sunseeker({ "sensor.ville_sadetunnistin": { state: "wet" } }), { show_image: false });
-        expect(text(element.shadowRoot!.querySelector(".chip"))).toBe("Sataa");
+        expect(text(element.shadowRoot!.querySelector(".pill"))).toBe("Sataa");
     });
 
     it("tells when it last mowed, from a history in Sunseeker's words", async () => {
@@ -165,7 +166,7 @@ describe("the Sunseeker preset", () => {
         const element = await card(state, { show_image: false });
         await Promise.resolve();
         await element.updateComplete;
-        expect(text(element.shadowRoot!.querySelector(".lines"))).toContain("Leikkasi viimeksi eilen klo 13.00");
+        expect(text(element.shadowRoot!.querySelector(".texts"))).toContain("Leikkasi viimeksi eilen klo 13.00");
     });
 
     it("gives the gauge back when the picture doesn't load", async () => {
@@ -193,7 +194,7 @@ describe("the Sunseeker preset", () => {
         await Promise.resolve();
         await element.updateComplete;
         expect(state.callWS).toHaveBeenCalledTimes(2);
-        expect(text(element.shadowRoot!.querySelector(".lines"))).toContain("Leikkasi viimeksi eilen klo 13.00");
+        expect(text(element.shadowRoot!.querySelector(".texts"))).toContain("Leikkasi viimeksi eilen klo 13.00");
     });
 
     it("brings a failed picture back once its next token loads, and not before", async () => {

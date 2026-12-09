@@ -1,6 +1,4 @@
-import type { ScrollIndicatorConfig } from "./fade";
 import type { LovelaceCardConfig } from "./hass";
-import type { RowStepConfig } from "./rows";
 
 /** The mower's companion entities the card can use, each found on its own or chosen in the editor. */
 export const SLOTS = [
@@ -29,9 +27,21 @@ export type Slot = (typeof SLOTS)[number];
 /** Written in place of an entity to turn a slot off, so what was found isn't used. */
 export const NONE = "none";
 
-export interface MowerStatusCardConfig extends LovelaceCardConfig, RowStepConfig, ScrollIndicatorConfig {
+export const LAYOUTS = ["full", "compact", "line"] as const;
+export type Layout = (typeof LAYOUTS)[number];
+
+/** Options of 1.x that 2.0 has nothing in place of, named in the card's error until they are removed. */
+const REMOVED_OPTIONS = ["height_mode", "height", "max_height", "row_step", "scroll_indicator"];
+
+export function removedOptions(config: object): string[] {
+    return REMOVED_OPTIONS.filter((name) => name in config);
+}
+
+export interface MowerStatusCardConfig extends LovelaceCardConfig {
     /** The lawn_mower entity. */
     entity: string;
+    /** The full card, the compact one without the ring or the picture, or a single line. */
+    layout?: Layout;
     /** Replaces the device's name. */
     name?: string;
     /** A picture of the mower turns the card's picture layout on. False keeps the gauge layout even when one is found. */
@@ -40,7 +50,7 @@ export interface MowerStatusCardConfig extends LovelaceCardConfig, RowStepConfig
     image?: string;
     /** For a Mammotion mower: the white model's picture, where ha-mammotion-assets has one. */
     image_variant?: "default" | "white";
-    /** False leaves out the cancel button, and Home Assistant's stop in its place. */
+    /** False leaves out the cancel button, and Home Assistant's stop where the mower has no cancel. */
     show_cancel?: boolean;
     /** The blade limit for a mower that reports none of its own. */
     blade_warning_hours?: number;
@@ -48,10 +58,10 @@ export interface MowerStatusCardConfig extends LovelaceCardConfig, RowStepConfig
     entities?: Partial<Record<Slot, string>>;
 }
 
-/** Something wrong with the mower, shown as a chip. The most severe come first. */
+/** Something wrong with the mower, shown as a pill or a mark. The most severe come first. */
 export interface Notice {
     id: "error" | "positioning" | "blade" | "rain" | "update";
     level: "red" | "amber" | "blue";
-    /** Values for the chip's and the detail's texts. */
+    /** Values for the pill's and the popup's texts. */
     values: Record<string, string>;
 }

@@ -320,16 +320,12 @@
                         "latest_version": "1.5.0"
                     }
                 }
-            }
-        },
-        {
-            "name": "picture",
-            "width": 500,
-            "card": {
-                "type": "custom:mower-status-card",
-                "entity": "lawn_mower.rosie",
-                "image": "/local/example-mower.jpg"
-            }
+            },
+            "clicks": [
+                {
+                    "selector": ".pill"
+                }
+            ]
         },
         {
             "name": "paused",
@@ -372,16 +368,62 @@
             }
         },
         {
-            "name": "narrow",
-            "width": 260,
+            "name": "picture",
+            "width": 500,
             "card": {
                 "type": "custom:mower-status-card",
-                "entity": "lawn_mower.rosie"
+                "entity": "lawn_mower.rosie",
+                "image": "/local/example-mower.jpg"
             }
         },
         {
-            "name": "very-narrow",
-            "width": 200,
+            "name": "compact",
+            "width": 500,
+            "card": {
+                "type": "custom:mower-status-card",
+                "entity": "lawn_mower.rosie",
+                "layout": "compact"
+            },
+            "states": {
+                "binary_sensor.rosie_rain_detected": {
+                    "state": "on",
+                    "attributes": {
+                        "friendly_name": "Rosie Rain detected",
+                        "device_class": "moisture"
+                    }
+                }
+            }
+        },
+        {
+            "name": "line",
+            "width": 500,
+            "card": {
+                "type": "custom:mower-status-card",
+                "entity": "lawn_mower.rosie",
+                "layout": "line"
+            },
+            "states": {
+                "binary_sensor.rosie_rain_detected": {
+                    "state": "on",
+                    "attributes": {
+                        "friendly_name": "Rosie Rain detected",
+                        "device_class": "moisture"
+                    }
+                },
+                "update.rosie_firmware": {
+                    "state": "on",
+                    "attributes": {
+                        "friendly_name": "Rosie Firmware",
+                        "device_class": "firmware",
+                        "installed_version": "1.4.2",
+                        "latest_version": "1.5.0"
+                    }
+                }
+            }
+        },
+        {
+            "name": "narrow",
+            "width": 320,
             "card": {
                 "type": "custom:mower-status-card",
                 "entity": "lawn_mower.rosie"

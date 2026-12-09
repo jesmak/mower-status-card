@@ -1,4 +1,4 @@
-/*! mower-status-card 1.3.0 | MIT License */
+/*! mower-status-card 2.0.0 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -604,8 +604,7 @@ function r5(r6) {
 }
 
 // src/const.ts
-var CARD_VERSION = "1.3.0";
-var DEFAULT_SCROLL_INDICATOR = "both";
+var CARD_VERSION = "2.0.0";
 var ERROR_FRESH_MS = 24 * 36e5;
 var HISTORY_DAYS = 10;
 var TICK_MS = 6e4;
@@ -615,254 +614,14 @@ var FEATURE_DOCK = 4;
 var FEATURE_STOP = 8;
 var MAMMOTION_ASSETS = "/hacsfiles/ha-mammotion-assets/dist/assets";
 
-// src/fade.ts
-var SCROLL_INDICATORS = ["both", "fade", "scrollbar"];
-function validScrollIndicator(config) {
-  return config.scroll_indicator === void 0 || config.scroll_indicator === null || SCROLL_INDICATORS.includes(config.scroll_indicator);
-}
-function scrollIndicator(config, fallback) {
-  return config.scroll_indicator ?? fallback;
-}
-function scrollIndicatorSchema(text) {
-  return [
-    {
-      name: "scroll_indicator",
-      selector: {
-        select: {
-          mode: "dropdown",
-          options: SCROLL_INDICATORS.map((value) => ({ value, label: text(`editor.scroll_indicator_${value}`) }))
-        }
-      }
-    }
-  ];
-}
-function scrollIndicatorData(config, fallback) {
-  return { ...config, scroll_indicator: scrollIndicator(config, fallback) };
-}
-function tidyScrollIndicator(config, fallback) {
-  const tidied = { ...config };
-  if (scrollIndicator(tidied, fallback) === fallback) {
-    delete tidied.scroll_indicator;
-  }
-  return tidied;
-}
-var fadeStyles = i`
-    .fades {
-        --fade-length: min(24px, 25%);
-        scroll-padding-block: calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)) var(--fade-length, 24px);
-    }
-
-    .fade-top {
-        mask-image: linear-gradient(
-            to bottom,
-            #000 var(--fade-top-offset, 0px),
-            transparent var(--fade-top-offset, 0px),
-            #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px))
-        );
-    }
-
-    .fade-bottom {
-        mask-image: linear-gradient(to top, transparent, #000 var(--fade-length, 24px));
-    }
-
-    .fade-top.fade-bottom {
-        mask-image: linear-gradient(
-            to bottom,
-            #000 var(--fade-top-offset, 0px),
-            transparent var(--fade-top-offset, 0px),
-            #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)),
-            #000 calc(100% - var(--fade-length, 24px)),
-            transparent
-        );
-    }
-
-    /* Over the card's own scrollbar style, whatever its selector. */
-    .scroll-hidden {
-        scrollbar-width: none !important;
-    }
-
-    .scroll-hidden::-webkit-scrollbar {
-        display: none;
-    }
-`;
-function markFade(part) {
-  const hidden = part.scrollHeight - part.clientHeight;
-  part.classList.toggle("fade-top", hidden > 1 && part.scrollTop > 1);
-  part.classList.toggle("fade-bottom", hidden > 1 && hidden - part.scrollTop > 1);
-}
-var onScroll = (event) => markFade(event.currentTarget);
-var ScrollFade = class {
-  constructor(host, parts, indicator) {
-    this.host = host;
-    this.parts = parts;
-    this.indicator = indicator;
-    /** Each followed part with the children whose size it watches. */
-    this.followed = /* @__PURE__ */ new Map();
-    this.resized = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver((entries) => {
-      for (const { target } of entries) {
-        const part = this.followed.has(target) ? target : target.parentElement;
-        if (part && this.followed.has(part)) {
-          markFade(part);
-        }
-      }
-    });
-    host.addController(this);
-  }
-  hostConnected() {
-    if (this.host.hasUpdated) {
-      this.follow();
-    }
-  }
-  hostUpdated() {
-    if (this.host.isConnected) {
-      this.follow();
-    }
-  }
-  hostDisconnected() {
-    for (const part of [...this.followed.keys()]) {
-      this.forget(part);
-    }
-  }
-  follow() {
-    const indicator = this.indicator();
-    const now = new Set(indicator === "scrollbar" ? [] : this.parts());
-    for (const part of [...this.followed.keys()]) {
-      if (!now.has(part)) {
-        this.forget(part);
-      }
-    }
-    for (const part of now) {
-      if (!this.followed.has(part)) {
-        part.addEventListener("scroll", onScroll, { passive: true });
-        this.resized?.observe(part);
-      }
-      part.classList.add("fades");
-      part.classList.toggle("scroll-hidden", indicator === "fade");
-      const before = this.followed.get(part) ?? [];
-      const children = [...part.children];
-      before.filter((child) => !children.includes(child)).forEach((child) => this.resized?.unobserve(child));
-      children.filter((child) => !before.includes(child)).forEach((child) => this.resized?.observe(child));
-      this.followed.set(part, children);
-      markFade(part);
-    }
-  }
-  forget(part) {
-    this.followed.get(part)?.forEach((child) => this.resized?.unobserve(child));
-    this.followed.delete(part);
-    part.removeEventListener("scroll", onScroll);
-    this.resized?.unobserve(part);
-    part.classList.remove("fades", "fade-top", "fade-bottom", "scroll-hidden");
-  }
-};
-
-// src/height.ts
-var HEIGHT_MODES = ["auto", "fixed", "max"];
-var pixels = (value) => value == null || typeof value === "number" && Number.isFinite(value) && value > 0;
-function validHeight(config) {
-  return (config.height_mode == null || HEIGHT_MODES.includes(config.height_mode)) && pixels(config.height) && pixels(config.max_height);
-}
-function heightMode(config) {
-  return config.height_mode ?? (config.height ? "fixed" : config.max_height ? "max" : "auto");
-}
-var ROW_HEIGHT = 56;
-var ROW_GAP = 8;
-function heightStyle(config, layout, minimum = 0) {
-  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
-  if (layout === "grid" && typeof rows === "number") {
-    return "height: 100%";
-  }
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return `height: ${Math.max(config.height, minimum)}px`;
-  }
-  return mode === "max" && config.max_height ? `max-height: ${Math.max(config.max_height, minimum)}px` : "";
-}
-function gridMinRows(minimum) {
-  return Math.max(1, Math.ceil((minimum + ROW_GAP) / (ROW_HEIGHT + ROW_GAP)));
-}
-function heightCardSize(config, content, minimum = 0) {
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return Math.max(1, Math.round(Math.max(config.height, minimum) / 50));
-  }
-  return mode === "max" && config.max_height ? Math.max(1, Math.min(content, Math.round(Math.max(config.max_height, minimum) / 50))) : content;
-}
-
-// src/rows.ts
-var ROW_STEPS = ["full", "half"];
-var ROW_PX = 64;
-var ROW_GAP_PX = 8;
-function validRowStep(config) {
-  return config.row_step === void 0 || config.row_step === null || ROW_STEPS.includes(config.row_step);
-}
-var step = (config) => config.row_step === "half" ? ROW_PX / 2 : ROW_PX;
-var SLACK_PX = 0.01;
-function drawnScale(card) {
-  const layout = Number.parseFloat(getComputedStyle(card).width) || 0;
-  const drawn = card.getBoundingClientRect().width;
-  return layout > 0 && drawn > 0 ? drawn / layout : 1;
-}
-function filledHeight(content, config, limit = Infinity) {
-  return Math.min(Math.max(1, Math.ceil((content - SLACK_PX + ROW_GAP_PX) / step(config))) * step(config) - ROW_GAP_PX, limit);
-}
-function spareRoom(filled, content) {
-  return Math.max(0, Math.floor(filled - content + SLACK_PX));
-}
-function fillLimit(config, layout, minimum = 0) {
-  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
-  if (layout !== "grid" || typeof rows === "number") {
-    return 0;
-  }
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return 0;
-  }
-  if (mode !== "max" || !config.max_height) {
-    return Infinity;
-  }
-  const down = Math.floor((config.max_height + ROW_GAP_PX) / step(config)) * step(config) - ROW_GAP_PX;
-  return Math.max(down, filledHeight(minimum, config));
-}
-function filledStyle(config, layout, minimum, filled) {
-  const limit = fillLimit(config, layout, minimum);
-  if (!limit) {
-    return heightStyle(config, layout, minimum);
-  }
-  return [limit < Infinity && `max-height: ${limit}px`, filled && `min-height: ${filled}px`].filter(Boolean).join("; ");
-}
-function rowStepSchema(config, text) {
-  if (heightMode(config) === "fixed" && config.height) {
-    return [];
-  }
-  return [
-    {
-      name: "row_step",
-      selector: {
-        select: { mode: "dropdown", options: ROW_STEPS.map((value) => ({ value, label: text(`editor.row_step_${value}`) })) }
-      }
-    }
-  ];
-}
-function rowStepData(config) {
-  return { ...config, row_step: config.row_step ?? "full" };
-}
-function tidyRowStep(config) {
-  const tidied = { ...config };
-  if (tidied.row_step !== "half" || heightMode(tidied) === "fixed" && tidied.height) {
-    delete tidied.row_step;
-  }
-  return tidied;
-}
-
 // src/localize/languages/en.json
 var en_default = {
   common: {
     name: "Mower status",
     description: "A robotic lawn mower's state, battery, the task under way, its problems and its buttons",
     invalid_configuration: "Invalid configuration. Choose a lawn mower.",
-    invalid_height: "Invalid height. height and max_height must be positive numbers of pixels, and height_mode auto, fixed or max.",
-    invalid_row_step: "Invalid rounding. row_step must be full or half.",
-    invalid_scroll_indicator: "Invalid scroll_indicator. It must be both, fade or scrollbar.",
+    removed_options: "These options are no longer used, {options}. Remove them.",
+    invalid_layout: "Invalid layout. It must be full, compact or line.",
     no_entity: "Entity {entity} not found",
     no_mower: "No lawn mower yet. Choose one in the card's settings.",
     unavailable: "Unavailable",
@@ -906,6 +665,7 @@ var en_default = {
     error_text: "{when}. {text}",
     error_generic: "The mower reports an error.",
     dismiss: "Dismiss",
+    none: "No problems",
     positioning: "Weak positioning",
     positioning_generic: "Positioning is weak.",
     positioning_rtk: "RTK positioning is in {state} mode, not Fix.",
@@ -919,6 +679,11 @@ var en_default = {
     update_text: "Firmware {latest} is available. {installed} is installed now."
   },
   editor: {
+    layout: "Layout",
+    layout_helper: "Full shows a picture of your choice, or a round gauge, beside the mower's status. Compact leaves them out. Line is a single row with the state, the problems and the buttons.",
+    layout_full: "Full",
+    layout_compact: "Compact",
+    layout_line: "Line",
     entity: "Lawn mower",
     name: "Name",
     name_helper: "Replaces the device's name",
@@ -936,16 +701,7 @@ var en_default = {
     blade_warning_hours: "Blade limit",
     blade_warning_hours_helper: "In hours, when the mower reports none of its own",
     entities: "Entities",
-    entities_helper: "The card tries to find these on the mower's device automatically. Pick another entity or empty the field if the choice is wrong.",
-    row_step: "Rounding in a sections view",
-    row_step_helper: "With automatic row height, the card's height is rounded up to whole rows, or to half rows to save space.",
-    row_step_full: "Whole rows",
-    row_step_half: "Half rows",
-    scroll_indicator: "Scrolling",
-    scroll_indicator_helper: "Shown when the card's height is limited and its content doesn't all fit",
-    scroll_indicator_both: "Faded edge and scrollbar",
-    scroll_indicator_fade: "Faded edge",
-    scroll_indicator_scrollbar: "Scrollbar"
+    entities_helper: "The card tries to find these on the mower's device automatically. Pick another entity or empty the field if the choice is wrong."
   },
   slot: {
     battery: "Battery",
@@ -980,9 +736,8 @@ var fi_default = {
     name: "Ruohonleikkurin tila",
     description: "Robottiruohonleikkurin tila, akku, k\xE4ynniss\xE4 oleva teht\xE4v\xE4, ongelmat ja painikkeet",
     invalid_configuration: "Virheellinen konfiguraatio. Valitse ruohonleikkuri.",
-    invalid_height: "Virheellinen korkeus. Korkeuksien (height ja max_height) on oltava positiivisia lukuja pikselein\xE4, ja korkeustilan (height_mode) auto, fixed tai max.",
-    invalid_row_step: "Virheellinen py\xF6ristys. Py\xF6ristyksen (row_step) on oltava full tai half.",
-    invalid_scroll_indicator: "Virheellinen scroll_indicator. Sen on oltava both, fade tai scrollbar.",
+    removed_options: "N\xE4m\xE4 asetukset eiv\xE4t ole en\xE4\xE4 k\xE4yt\xF6ss\xE4, {options}. Poista ne.",
+    invalid_layout: "Virheellinen layout. Sen on oltava full, compact tai line.",
     no_entity: "Entiteetti\xE4 {entity} ei l\xF6ydy",
     no_mower: "Ei viel\xE4 ruohonleikkuria. Valitse leikkuri kortin asetuksista.",
     unavailable: "Ei saatavilla",
@@ -1026,6 +781,7 @@ var fi_default = {
     error_text: "{when}. {text}",
     error_generic: "Ruohonleikkuri ilmoittaa virheest\xE4.",
     dismiss: "Kuittaa",
+    none: "Ei ongelmia",
     positioning: "Paikannus heikko",
     positioning_generic: "Paikannus on heikko.",
     positioning_rtk: "RTK-paikannus on {state}-tilassa eik\xE4 Fix-tilassa.",
@@ -1039,6 +795,11 @@ var fi_default = {
     update_text: "Laiteohjelmisto {latest} on saatavilla. Nyt k\xE4yt\xF6ss\xE4 on {installed}."
   },
   editor: {
+    layout: "Asettelu",
+    layout_helper: "T\xE4ysi n\xE4ytt\xE4\xE4 omavalintaisen kuvan, tai py\xF6re\xE4n mittarin leikkurin tilan vieress\xE4. Tiivis j\xE4tt\xE4\xE4 ne pois. Rivi on yksi ainoa rivi, jossa on tila, ongelmat ja painikkeet.",
+    layout_full: "T\xE4ysi",
+    layout_compact: "Tiivis",
+    layout_line: "Rivi",
     entity: "Ruohonleikkuri",
     name: "Nimi",
     name_helper: "Korvaa laitteen nimen",
@@ -1056,16 +817,7 @@ var fi_default = {
     blade_warning_hours: "Terien vaihtoraja",
     blade_warning_hours_helper: "Tunteina, jos ruohonleikkuri ei kerro omaansa",
     entities: "Entiteetit",
-    entities_helper: "Kortti yritt\xE4\xE4 l\xF6yt\xE4\xE4 n\xE4m\xE4 ruohonleikkurin laitteelta automaattisesti. Vaihda entiteetti toiseen tai tyhjenn\xE4 kentt\xE4, mik\xE4li valinta on v\xE4\xE4r\xE4.",
-    row_step: "Py\xF6ristys osioihin jaetussa n\xE4kym\xE4ss\xE4",
-    row_step_helper: "Automaattisella rivikorkeudella kortin korkeus py\xF6ristet\xE4\xE4n yl\xF6sp\xE4in kokonaisiin riveihin, tai tilan s\xE4\xE4st\xE4miseksi puolikkaisiin riveihin.",
-    row_step_full: "Kokonaisiin riveihin",
-    row_step_half: "Puolikkaisiin riveihin",
-    scroll_indicator: "Vieritys",
-    scroll_indicator_helper: "N\xE4kyy, kun kortin korkeus on rajattu eik\xE4 koko sis\xE4lt\xF6 mahdu siihen",
-    scroll_indicator_both: "H\xE4ivytetty reuna ja vierityspalkki",
-    scroll_indicator_fade: "H\xE4ivytetty reuna",
-    scroll_indicator_scrollbar: "Vierityspalkki"
+    entities_helper: "Kortti yritt\xE4\xE4 l\xF6yt\xE4\xE4 n\xE4m\xE4 ruohonleikkurin laitteelta automaattisesti. Vaihda entiteetti toiseen tai tyhjenn\xE4 kentt\xE4, mik\xE4li valinta on v\xE4\xE4r\xE4."
   },
   slot: {
     battery: "Akku",
@@ -1153,6 +905,11 @@ var SLOTS = [
   "picture"
 ];
 var NONE = "none";
+var LAYOUTS = ["full", "compact", "line"];
+var REMOVED_OPTIONS = ["height_mode", "height", "max_height", "row_step", "scroll_indicator"];
+function removedOptions(config) {
+  return REMOVED_OPTIONS.filter((name) => name in config);
+}
 
 // src/slots.ts
 var SLOT_DOMAINS = {
@@ -1304,44 +1061,52 @@ function slotChanges(found, chosen, previous = {}) {
 
 // src/editor.ts
 var DEFAULTS = {
+  layout: "full",
   show_image: true,
   show_cancel: true,
   image_variant: "default"
 };
 function mainSchema(config, mammotion, text) {
+  const full = (config.layout ?? "full") === "full";
   return [
+    {
+      name: "layout",
+      required: true,
+      selector: { select: { mode: "dropdown", options: LAYOUTS.map((value) => ({ value, label: text(`editor.layout_${value}`) })) } }
+    },
     { name: "entity", required: true, selector: { entity: { domain: "lawn_mower" } } },
     { name: "name", selector: { text: {} } },
-    {
-      type: "expandable",
-      name: "",
-      flatten: true,
-      title: text("editor.picture"),
-      icon: "mdi:image-outline",
-      schema: [
-        { name: "show_image", selector: { boolean: {} } },
-        { name: "image", selector: { text: {} } },
-        ...mammotion ? [
-          {
-            name: "image_variant",
-            selector: {
-              select: {
-                mode: "dropdown",
-                options: [
-                  { value: "default", label: text("editor.variant_default") },
-                  { value: "white", label: text("editor.variant_white") }
-                ]
-              }
+    ...full ? [pictureSchema(mammotion, text)] : [],
+    { name: "show_cancel", selector: { boolean: {} } },
+    { name: "blade_warning_hours", selector: { number: { min: 0, max: 5e3, step: 1, mode: "box", unit_of_measurement: "h" } } }
+  ];
+}
+function pictureSchema(mammotion, text) {
+  return {
+    type: "expandable",
+    name: "",
+    flatten: true,
+    title: text("editor.picture"),
+    icon: "mdi:image-outline",
+    schema: [
+      { name: "show_image", selector: { boolean: {} } },
+      { name: "image", selector: { text: {} } },
+      ...mammotion ? [
+        {
+          name: "image_variant",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: [
+                { value: "default", label: text("editor.variant_default") },
+                { value: "white", label: text("editor.variant_white") }
+              ]
             }
           }
-        ] : []
-      ]
-    },
-    { name: "show_cancel", selector: { boolean: {} } },
-    { name: "blade_warning_hours", selector: { number: { min: 0, max: 5e3, step: 1, mode: "box", unit_of_measurement: "h" } } },
-    ...rowStepSchema(config, text),
-    ...scrollIndicatorSchema(text)
-  ];
+        }
+      ] : []
+    ]
+  };
 }
 var SLOTS_SCHEMA = SLOTS.map((slot) => ({ name: slot, selector: { entity: { domain: SLOT_DOMAINS[slot] } } }));
 var MowerStatusCardEditor = class extends i4 {
@@ -1356,7 +1121,7 @@ var MowerStatusCardEditor = class extends i4 {
     if (!this.hass) {
       return A;
     }
-    const data = scrollIndicatorData(rowStepData({ ...DEFAULTS, ...this.config }), DEFAULT_SCROLL_INDICATOR);
+    const data = { ...DEFAULTS, ...this.config };
     const mammotion = !!this.config.entity && platformOf(this.hass, this.config.entity) === "mammotion";
     return b2`
             <ha-form
@@ -1407,7 +1172,7 @@ var MowerStatusCardEditor = class extends i4 {
         `;
   }
   mainChanged(event) {
-    const config = tidyScrollIndicator(tidyRowStep(event.detail.value), DEFAULT_SCROLL_INDICATOR);
+    const config = { ...event.detail.value };
     if (config.entity !== this.config.entity) {
       delete config.entities;
       delete config.image_variant;
@@ -1463,17 +1228,219 @@ MowerStatusCardEditor = __decorateClass([
 ], MowerStatusCardEditor);
 
 // src/fit.ts
-var ICON_BUTTON_PX = 46;
-var BUTTON_GAP_PX = 8;
+var SLACK_PX = 0.01;
+function pillsAndMarks(widths, room, gap, mark, markGap) {
+  let used = 0;
+  const ends = widths.map((width, index) => used += width + (index ? gap : 0));
+  if (!widths.length || ends.at(-1) <= room + SLACK_PX) return { words: widths.length, marks: 0 };
+  for (let words = widths.length - 1; words > 0; words--) {
+    const left = room - ends[words - 1] - gap;
+    if (left + SLACK_PX >= mark) return { words, marks: marksThatFit(widths.length - words, left, mark, markGap) };
+  }
+  return { words: 0, marks: marksThatFit(widths.length, room, mark, markGap) };
+}
+function marksThatFit(count, room, mark, gap) {
+  if (!count) return 0;
+  return Math.min(count, Math.max(1, Math.floor((room + gap + SLACK_PX) / (mark + gap))));
+}
+
+// src/look.ts
+var lookHeader = /* @__PURE__ */ (() => i`
+    .look-header {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        min-width: 0;
+    }
+
+    .look-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 20px;
+        line-height: 24px;
+        font-weight: 400;
+        color: var(--primary-text-color);
+    }
+
+    /* Flex boxes without a line height: an inline icon's line box sits it below the disc's centre. */
+    .look-disc {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 0;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--look-state, var(--secondary-text-color)) 16%, transparent);
+        color: var(--look-state, var(--state-icon-color, var(--secondary-text-color)));
+        --mdc-icon-size: 20px;
+    }
+
+    .look-disc ha-icon {
+        display: flex;
+    }
+
+    /* The title's 24 px line ends 4 px above the row's end, so this line starts 2 px under it. */
+    .look-sub {
+        flex: none;
+        min-width: 0;
+        margin-top: -2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--secondary-text-color);
+    }
+
+    /* Indented to the title: the disc and the gap. */
+    .look-header:has(.look-disc) + .look-sub {
+        padding-inline-start: 40px;
+    }
+`)();
+var lookLine = /* @__PURE__ */ (() => i`
+    .look-line {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        box-sizing: border-box;
+        height: 56px;
+        padding: 12px;
+    }
+
+    .look-line-main {
+        flex: 0 1 auto;
+        min-width: 0;
+        font-size: 16px;
+        line-height: 24px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Its basis is 0, so the main text has the first claim on the room. The words and the icons lie in one cell, the
+       hidden one keeping its width, so each can be measured whichever is shown. */
+    .look-line-rest {
+        flex: 1 1 0;
+        min-width: 0;
+        display: grid;
+        justify-items: end;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--secondary-text-color);
+    }
+
+    .look-rest-long,
+    .look-rest-short {
+        grid-area: 1 / 1;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .look-rest-short {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-long,
+    .look-fit-none .look-rest-long {
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-short {
+        visibility: visible;
+    }
+
+    .look-rest-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-item ha-icon {
+        display: flex;
+    }
+
+    /* A part that is only an icon, in the words before the rest. */
+    .look-rest-icon {
+        display: inline-flex;
+        vertical-align: -3px;
+        margin-inline-end: 6px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-short .look-rest-icon {
+        margin-inline-end: 0;
+    }
+
+    /* Hidden but still laid out, out of the flow at the row's end, so measureLine() can read the room it needs. */
+    .look-line-iconic .look-line-label {
+        position: absolute;
+        inset-inline-end: 0;
+        visibility: hidden;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+`)();
+function lineRest(parts, fit) {
+  const icon = (part) => {
+    const title = part.title ?? part.long ?? "";
+    return b2`<ha-icon
+            class="look-rest-icon ${part.tone ?? ""}"
+            icon=${part.icon ?? ""}
+            title=${title}
+            aria-label=${title}
+        ></ha-icon>`;
+  };
+  const worded = parts.filter((part) => part.long);
+  return b2`<span class="look-line-rest">
+        <span class="look-rest-long" aria-hidden=${fit.rest === "words" ? "false" : "true"}
+            >${parts.filter((part) => !part.long && part.icon).map(icon)}${worded.map(
+    (part, index) => b2`${index ? " \xB7 " : ""}<span class=${part.tone ?? ""} title=${part.title ?? A}>${part.long}</span>`
+  )}</span
+        >
+        <span class="look-rest-short" aria-hidden=${fit.rest === "icons" ? "false" : "true"}>
+            ${parts.filter((part) => part.icon && !part.minor).map(
+    (part) => part.long || part.short !== void 0 ? b2`<span
+                              class="look-rest-item ${part.tone ?? ""}"
+                              title=${part.title ?? part.long ?? ""}
+                              aria-label=${part.title ?? part.long ?? ""}
+                              ><ha-icon icon=${part.icon}></ha-icon>${part.short ?? A}</span
+                          >` : icon(part)
+  )}
+        </span>
+    </span>`;
+}
 var SLACK_PX2 = 0.01;
-function buttonsFit(width, fixed, label, iconButtons) {
-  return fixed + label + iconButtons * (ICON_BUTTON_PX + BUTTON_GAP_PX) <= width + SLACK_PX2;
-}
-function besideFits(room, needs) {
-  return needs.every((need) => need <= room + SLACK_PX2);
-}
-function besideNoTaller(beside, stacked) {
-  return beside <= stacked + SLACK_PX2;
+var LABEL_ROOM_PX = 24;
+function measureLine(root, drawn) {
+  const cut = (part) => !!part && part.scrollWidth > part.clientWidth + SLACK_PX2;
+  const empty = (part) => !part || !part.textContent?.trim() && !part.childElementCount;
+  const main = root.querySelector(".look-line-main");
+  const text = root.querySelector(".look-line-label");
+  let label = true;
+  if (text && main) {
+    if (drawn.label) {
+      label = !cut(main);
+    } else {
+      const free = root.querySelector(".look-line-rest")?.clientWidth ?? 0;
+      label = !cut(main) && free >= text.offsetWidth + LABEL_ROOM_PX;
+    }
+  }
+  const long = root.querySelector(".look-rest-long");
+  const short = root.querySelector(".look-rest-short");
+  const rest = empty(long) || !cut(long) ? "words" : !empty(short) && !cut(short) ? "icons" : "none";
+  return { rest, label };
 }
 
 // src/mower.ts
@@ -1666,43 +1633,108 @@ function storedDismissal(entityId) {
     return null;
   }
 }
-var HELD_MINIMUM = { picture: { wide: 246, narrow: 279, veryNarrow: 355 }, gauge: { wide: 216, narrow: 257, veryNarrow: 343 } };
-var BUTTON_ROW_PX = 52;
-var MAIN_ICON_PX = 20;
-var TOP_TEXTS = ".name, .state, .lines > div > span, .big-state, .sub .text, .below";
 function withUnit(text) {
   return text.replace(/(\d) (?=\S)/g, "$1\xA0");
 }
-function heightAt(element, width) {
-  element.style.flex = "none";
-  element.style.width = `${width}px`;
-  const height = px(getComputedStyle(element).height);
-  element.style.flex = "";
-  element.style.width = "";
-  return height;
+var ROWS = { full: 4, compact: 3, line: 1 };
+var MIN_COLUMNS = { full: 9, compact: 9, line: 6 };
+var ROW_PX = 56;
+var ROW_GAP_PX = 8;
+function heightOf(rows) {
+  return rows * (ROW_PX + ROW_GAP_PX) - ROW_GAP_PX;
 }
-function px(value) {
-  return Number.parseFloat(value) || 0;
-}
+var NARROW_PX = 400;
+var PILL_GAP_PX = 6;
+var MARK_PX = 24;
+var MARK_GAP_PX = 4;
+var LINE_MARKS = 3;
+var LINE_STEPS = 3;
+var DOCK_STEP = 2;
+var STOP_STEP = 3;
+var LINE_ROOM_PX = 24;
+var TIP_GAP_PX = 6;
+var SLACK_PX3 = 0.01;
 var MowerStatusCard = class extends i4 {
   constructor() {
-    super();
-    this.selected = null;
+    super(...arguments);
     this.picture = null;
     this.framedPictures = /* @__PURE__ */ new Set();
     /** The addresses of pictures that didn't load, without their tokens. */
     this.failedPictures = /* @__PURE__ */ new Set();
     this.lastStart = null;
     this.dismissals = /* @__PURE__ */ new Map();
+    this.narrow = false;
+    this.pillFit = { words: Infinity, marks: 0 };
+    this.marksKept = Infinity;
+    /** The card's width and the compact status text that `marksKept` was measured for. */
+    this.marksFor = "";
+    this.lineFit = { rest: "words", label: true };
+    this.lineSteps = 0;
+    this.lineFreed = [];
     this.slots = {};
     /** What the mower is doing, in Home Assistant's lawn_mower states, whatever words its integration uses. */
     this.activity = "";
     this.notices = [];
-    this.seenNotices = /* @__PURE__ */ new Set();
-    this.filled = 0;
-    this.spare = 0;
-    this.splits = { buttons: false, top: false, footer: false };
-    this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.fillRowsSoon());
+    this.tipPinned = false;
+    this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
+    this.onTipOver = (event) => {
+      if (event.pointerType === "touch" || this.tipPinned) return;
+      const target = event.target.closest("[data-tip]");
+      if (target && target !== this.tipFor) this.showTip(target, false);
+    };
+    this.onTipOut = (event) => {
+      if (this.tipPinned || !this.tipFor) return;
+      if (!this.tipFor.contains(event.relatedTarget)) this.hideTip();
+    };
+    /** Focus leaving the part closes a popup it opened, unless the popup is pinned. */
+    this.onTipBlur = (event) => {
+      if (this.tipPinned || !this.tipFor) return;
+      if (!this.tipFor.contains(event.relatedTarget)) this.hideTip();
+    };
+    /** A pill or a mark reached by the keyboard shows its popup, which Enter then pins. */
+    this.onTipFocus = (event) => {
+      const target = event.target;
+      if (!target.matches(":focus-visible") || this.tipPinned) return;
+      const tipped = target.closest("[data-tip]");
+      if (tipped) this.showTip(tipped, false);
+    };
+    /**
+     * A click or a tap on a pill or a mark pins its popup, or closes it again, and opens nothing else. A click in a pinned
+     * popup is its own, for its buttons. Any other click closes it and goes on to whatever it opens.
+     */
+    this.tipClick = {
+      handleEvent: (event) => {
+        const element = event.target;
+        if (element.closest(".tip")) return;
+        const target = element.closest("[data-tip]");
+        if (!target) {
+          this.hideTip();
+          return;
+        }
+        event.stopPropagation();
+        if (this.tipFor === target && this.tipPinned) {
+          this.hideTip();
+          return;
+        }
+        this.showTip(target, true);
+      },
+      capture: true
+    };
+    this.hideTip = () => {
+      const tip = this.renderRoot.querySelector("ha-card > .tip");
+      if (tip) {
+        tip.hidden = true;
+        tip.classList.remove("pinned");
+      }
+      this.tipFor?.classList.remove("open");
+      this.tipFor = void 0;
+      this.tipPinned = false;
+      document.removeEventListener("click", this.outsideClick, true);
+    };
+    /** A click anywhere else on the page closes a pinned popup. One in the card is the card's own to handle. */
+    this.outsideClick = (event) => {
+      if (!event.composedPath().includes(this)) this.hideTip();
+    };
     /** A picture of the mower's own that is transparent at its corners, a cut-out, gets the same frame as a model picture. */
     this.pictureLoaded = (event) => {
       const img = event.target;
@@ -1729,11 +1761,6 @@ var MowerStatusCard = class extends i4 {
       this.picture = null;
       this.pictureKey = void 0;
     };
-    new ScrollFade(
-      this,
-      () => this.heightStyle() ? this.renderRoot.querySelectorAll(".notices") : [],
-      () => scrollIndicator(this.config ?? {}, DEFAULT_SCROLL_INDICATOR)
-    );
   }
   static getConfigElement() {
     return document.createElement("mower-status-card-editor");
@@ -1743,65 +1770,27 @@ var MowerStatusCard = class extends i4 {
     return { entity: Object.keys(hass?.states ?? {}).find((id) => domain(id) === "lawn_mower") ?? "" };
   }
   setConfig(config) {
+    const language = browserLanguage();
     if (!config || typeof config.entity !== "string" || config.entity !== "" && domain(config.entity) !== "lawn_mower") {
-      throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
+      throw new Error(translate(language, "common.invalid_configuration"));
     }
-    if (!validHeight(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_height"));
+    const removed = removedOptions(config);
+    if (removed.length) {
+      throw new Error(translate(language, "common.removed_options").replace("{options}", removed.join(", ")));
     }
-    if (!validRowStep(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_row_step"));
-    }
-    if (!validScrollIndicator(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_scroll_indicator"));
+    if (config.layout != null && !LAYOUTS.includes(config.layout)) {
+      throw new Error(translate(language, "common.invalid_layout"));
     }
     this.config = { ...config };
   }
   getCardSize() {
-    return heightCardSize(this.config ?? {}, 4, this.minimumHeight());
+    return ROWS[this.kind()];
   }
-  /**
-   * In a sections view the card takes a whole section by default and is never narrower than half of one, nor lower
-   * than its minimum. Home Assistant holds rows set in the layout tab to that minimum.
-   */
+  /** The rows are the card's only height, so the layout tab can't change them, and each layout has its least width. */
   getGridOptions() {
-    return { columns: 12, min_columns: 6, rows: "auto", min_rows: gridMinRows(this.minimumHeight()) };
-  }
-  /**
-   * The lowest the card goes when held to a height: the least it needs at the narrowest its columns can be, or at the
-   * width it is measured to have, whichever is more. The columns alone are what Home Assistant has before the card is
-   * drawn: a whole section counts as the narrow layout, 11 columns or fewer as the very narrow one. The width covers
-   * what they don't promise, such as a card inside another card, whose config has no columns of its own. Whether a
-   * picture is found is known only from the data, so unless the configuration turns the picture off, the minimum is
-   * the picture layout's, the taller. A wide card whose longest label puts the main button on a row of its own, as a
-   * larger font may, gets that row on top.
-   */
-  minimumHeight() {
-    const sizes = this.config?.show_image === false ? HELD_MINIMUM.gauge : HELD_MINIMUM.picture;
-    const byColumns = sizes[this.columns() <= 11 ? "veryNarrow" : "narrow"];
-    const byWidth = this.widthClass ? sizes[this.widthClass] + (this.widthClass === "wide" && this.splits.buttons ? BUTTON_ROW_PX : 0) : 0;
-    return Math.max(byColumns, byWidth);
-  }
-  /**
-   * Keeps the layout the card's content width gives it, read in the frame that measures its rows, never in the
-   * observer's callback: a change there would resize the card while the observer is still running. A hidden card,
-   * with no width, keeps the last. Returns false when the layout changed.
-   */
-  measureWidth() {
-    const card = this.renderRoot.querySelector("ha-card");
-    if (!card?.clientWidth) return true;
-    const style = getComputedStyle(card);
-    const width = card.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-    const widthClass = width <= 220 ? "veryNarrow" : width <= 300 ? "narrow" : "wide";
-    if (widthClass === this.widthClass) return true;
-    this.widthClass = widthClass;
-    return false;
-  }
-  /** The columns set in the layout tab, in either form Home Assistant has saved them, or a whole section. */
-  columns() {
-    const config = this.config;
-    const columns = config?.grid_options ? config.grid_options.columns : typeof config?.layout_options?.grid_columns === "number" ? config.layout_options.grid_columns * 3 : void 0;
-    return typeof columns === "number" ? columns : 12;
+    const kind = this.kind();
+    const rows = ROWS[kind];
+    return { columns: 12, min_columns: MIN_COLUMNS[kind], rows, min_rows: rows, max_rows: rows };
   }
   /** "Yesterday" and a day-old error age on their own, so the card redraws itself while it is on the page. */
   connectedCallback() {
@@ -1814,170 +1803,8 @@ var MowerStatusCard = class extends i4 {
     clearInterval(this.ticker);
     this.resizes?.disconnect();
     this.observed = void 0;
+    this.hideTip();
     cancelAnimationFrame(this.frame ?? 0);
-  }
-  updated() {
-    const card = this.renderRoot.querySelector("ha-card") ?? void 0;
-    if (card !== this.observed) {
-      if (this.observed) this.resizes?.unobserve(this.observed);
-      if (card) this.resizes?.observe(card);
-      this.observed = card;
-    }
-    this.fillRowsSoon();
-  }
-  fillRowsSoon() {
-    cancelAnimationFrame(this.frame ?? 0);
-    this.frame = requestAnimationFrame(() => {
-      if (this.measureWidth() && this.measureSplits()) {
-        this.fillRows();
-      }
-    });
-  }
-  /**
-   * Puts on a line of its own only what doesn't fit beside the rest. The main button goes on a row of its own when the
-   * longest label the mower can show wouldn't fit whole beside the icon buttons, so the row doesn't change with the
-   * mower's state. Unheld, the ring or the picture goes above the texts, and the distance under the name, when a word
-   * would break beside them or the texts would be taller there than with them moved out. Held, the texts are cut short
-   * on one line, so no word can tell: they are stacked in the very narrow layout, which the held minimum is measured
-   * for, so that a long name never needs more height than the card's columns promise. Returns false when a split changed.
-   */
-  measureSplits() {
-    const card = this.renderRoot.querySelector("ha-card");
-    if (!card?.clientWidth) return true;
-    const scale = drawnScale(card);
-    const held = !!this.heightStyle();
-    const veryNarrow = this.widthClass === "veryNarrow";
-    const texts = held ? { top: veryNarrow, footer: veryNarrow } : this.measureTexts(card, scale);
-    const next = { buttons: this.measureButtons(card, scale), ...texts };
-    if (next.buttons === this.splits.buttons && next.top === this.splits.top && next.footer === this.splits.footer) {
-      return true;
-    }
-    this.splits = next;
-    return false;
-  }
-  /** Whether the main button needs a row of its own for the longest label the mower can show, measured in its font. */
-  measureButtons(card, scale) {
-    const row = card.querySelector(".buttons");
-    const main = row?.querySelector(".button.main");
-    const mower = this.hass?.states[this.config?.entity ?? ""];
-    this.labels ?? (this.labels = document.createElement("canvas").getContext("2d") ?? void 0);
-    const context = this.labels;
-    const width = row ? row.getBoundingClientRect().width / scale : 0;
-    if (!main || !mower || !context || !width) return this.splits.buttons;
-    const style = getComputedStyle(main);
-    const fixed = px(style.paddingLeft) + px(style.paddingRight) + MAIN_ICON_PX + px(style.columnGap);
-    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    context.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
-    const features = Number(mower.attributes.supported_features ?? 0);
-    const actions = [mainAction("mowing", features), "continue", "start"];
-    return actions.some(
-      (action) => !buttonsFit(width, fixed, context.measureText(this.text(this.mainLabel(action))).width, this.iconButtons(features, action))
-    );
-  }
-  /**
-   * Whether the ring or the picture, and the footer's distance, are to go on a line of their own: when a word of the
-   * texts beside them would break there, or the texts beside them would be taller than with the part moved out. The
-   * words are measured with each text at its min-content width, its longest word, and the distance at its whole width.
-   * The heights are then measured with the texts laid out as they wrap, at the room beside the part and at the whole
-   * width. The top and the footer are held to their drawn heights meanwhile, so nothing around them moves. The room
-   * beside the ring or picture is the same stacked or not, as are the gaps and where a text starts on its line after an
-   * icon, so the measure never depends on what it decides.
-   */
-  measureTexts(card, scale) {
-    const top = card.querySelector(".gauge-top, .picture-top");
-    const footer = card.querySelector(".footer");
-    const width = (element) => element.getBoundingClientRect().width / scale;
-    const parts = [top, footer].filter((part) => !!part && width(part) > 0);
-    if (!parts.length) return { top: this.splits.top, footer: this.splits.footer };
-    const heights = parts.map((part) => Math.round(px(getComputedStyle(part).height) * 64) / 64);
-    parts.forEach((part, index) => {
-      part.style.height = `${heights[index]}px`;
-      part.style.overflow = "hidden";
-    });
-    const needs = (texts) => texts.map((text) => {
-      const line = (text.closest(".lines > div, .sub > span") ?? text.parentElement).getBoundingClientRect();
-      const box = text.getBoundingClientRect();
-      return (box.left - line.left + box.width) / scale;
-    });
-    const result = { top: this.splits.top, footer: this.splits.footer };
-    const side = top?.querySelector(".ring, .picture");
-    const info = top?.querySelector(".info");
-    const name = footer?.querySelector(".footer-name");
-    const distance = footer?.querySelector(".footer-distance");
-    const topRoom = top ? width(top) - (side ? px(getComputedStyle(side).width) : 0) - px(getComputedStyle(top).columnGap) : 0;
-    card.classList.add("measuring");
-    const topWords = top && parts.includes(top) ? besideFits(topRoom, needs([...top.querySelectorAll(TOP_TEXTS)])) : void 0;
-    const distanceWidth = distance ? width(distance) : 0;
-    const distanceHeight = distance ? px(getComputedStyle(distance).height) : 0;
-    const nameRoom = footer ? width(footer) - (distance ? distanceWidth + px(getComputedStyle(footer).columnGap) : 0) : 0;
-    const nameWords = footer && parts.includes(footer) ? besideFits(nameRoom, needs(name ? [name] : [])) : void 0;
-    card.classList.remove("measuring");
-    if (top && info && topWords !== void 0) {
-      const sideHeight = side ? px(getComputedStyle(side).height) : 0;
-      const beside = Math.max(sideHeight, heightAt(info, topRoom));
-      const stacked = sideHeight + px(getComputedStyle(top).rowGap) + heightAt(info, width(top));
-      result.top = !topWords || !besideNoTaller(beside, stacked);
-    }
-    if (footer && name && nameWords !== void 0) {
-      const beside = distance ? Math.max(distanceHeight, heightAt(name, nameRoom)) : 0;
-      const stacked = distance ? heightAt(name, width(footer)) + px(getComputedStyle(footer).rowGap) + distanceHeight : 0;
-      result.footer = !nameWords || !besideNoTaller(beside, stacked);
-    }
-    parts.forEach((part) => {
-      part.style.height = "";
-      part.style.overflow = "";
-    });
-    return result;
-  }
-  /** How many icon buttons are beside the main button: Cancel or Stop, and Dock unless the main button docks. */
-  iconButtons(features, action) {
-    const stop = this.config?.show_cancel !== false && (!!this.slots.cancel || !!(features & FEATURE_STOP));
-    const dock = !!(features & FEATURE_DOCK) && action !== "dock";
-    return Number(stop) + Number(dock);
-  }
-  /**
-   * On automatic rows in a sections view, the card takes the whole rows its content needs, or the half rows with
-   * `row_step: half`, so the cards under it stay on the rows, up to the limit of a card that grows up to one. The
-   * content is measured to the end of the card's last
-   * part, never by the card's own height, which is at least the rows already taken. What a whole row leaves over goes
-   * between the top part and the notices, as their top margin, and is measured out of the content again each time.
-   * The notices take any height added beyond that, keeping the buttons and the footer at the bottom as when the card
-   * is held, so what they have grown past their own content is left out too, or a card whose notices get fewer would
-   * keep the rows it no longer needs.
-   */
-  fillRows() {
-    const card = this.renderRoot.querySelector("ha-card");
-    const last = card && [...card.children].filter((part) => part.matches(".message, .buttons, .footer")).at(-1);
-    const limit = fillLimit(this.config ?? {}, this.layout, this.minimumHeight());
-    if (!card || !last || !card.clientWidth || !limit) {
-      if (this.filled) this.filled = 0;
-      if (this.spare) this.spare = 0;
-      return;
-    }
-    const scale = drawnScale(card);
-    const cardStyle = getComputedStyle(card);
-    const notices2 = this.renderRoot.querySelector(".notices");
-    const content = (last.getBoundingClientRect().bottom - card.getBoundingClientRect().top) / scale + px(cardStyle.paddingBottom) + px(cardStyle.borderBottomWidth) - (notices2 ? Math.max(0, px(getComputedStyle(notices2).marginTop)) : 0);
-    let grown = 0;
-    if (notices2) {
-      const box = notices2.getBoundingClientRect();
-      const style = getComputedStyle(notices2);
-      const lastNotice = notices2.lastElementChild;
-      const room = lastNotice ? (box.bottom - lastNotice.getBoundingClientRect().bottom) / scale - px(getComputedStyle(lastNotice).marginBottom) : box.height / scale - px(style.paddingTop);
-      grown = Math.max(0, room - px(style.paddingBottom));
-    }
-    const filled = filledHeight(content - grown, this.config ?? {}, limit);
-    const spare = notices2 ? spareRoom(filled, content - grown) : 0;
-    if (filled !== this.filled) this.filled = filled;
-    if (spare !== this.spare) this.spare = spare;
-  }
-  heightStyle() {
-    return heightStyle(this.config ?? {}, this.layout, this.minimumHeight());
-  }
-  /** The card's inline style: the height it is held to, or the rows it fills up to any limit, with their spare room above the notices. */
-  cardStyle() {
-    const style = filledStyle(this.config ?? {}, this.layout, this.minimumHeight(), this.filled);
-    return this.filled ? `${style}; --mower-spare: ${this.spare}px` : style;
   }
   shouldUpdate(changed) {
     const previous = changed.get("hass");
@@ -1989,7 +1816,13 @@ var MowerStatusCard = class extends i4 {
     }
     return [this.config.entity, ...Object.values(this.slots)].some((id) => previous.states[id] !== this.hass?.states[id]);
   }
-  willUpdate() {
+  willUpdate(changed) {
+    if (changed.has("config")) {
+      this.pillFit = { words: Infinity, marks: 0 };
+      this.marksKept = Infinity;
+      this.lineSteps = 0;
+      this.lineFreed = [];
+    }
     if (!this.hass || !this.config) {
       return;
     }
@@ -2010,167 +1843,425 @@ var MowerStatusCard = class extends i4 {
       // Another card of the same mower on the page may have dismissed a newer error since.
       dismissed: Math.max(storedDismissal(this.config.entity) ?? 0, this.dismissals.get(this.config.entity) ?? 0) || null
     });
-    const seenAs = (notice) => notice.id === "error" ? `error|${notice.values.time || notice.values.text}` : notice.id;
-    const ids = new Set(found.map((notice) => notice.id));
-    const arrived = found.some((notice) => !this.seenNotices.has(seenAs(notice)));
-    if (arrived || this.selected !== null && !ids.has(this.selected)) {
-      this.selected = arrived ? found[0]?.id ?? null : null;
+    if (found.map((notice) => notice.id).join() !== this.notices.map((notice) => notice.id).join()) {
+      this.pillFit = { words: Infinity, marks: 0 };
+      this.marksKept = Infinity;
+      this.lineSteps = 0;
+      this.lineFreed = [];
     }
-    found.forEach((notice) => this.seenNotices.add(seenAs(notice)));
     this.notices = found;
     this.findPicture(mower);
     this.readHistory(mower);
+  }
+  updated() {
+    if (!this.isConnected) return;
+    const card = this.renderRoot.querySelector("ha-card") ?? void 0;
+    if (card !== this.observed) {
+      if (this.observed) this.resizes?.unobserve(this.observed);
+      if (card) this.resizes?.observe(card);
+      this.observed = card;
+    }
+    if (this.tipFor) {
+      if (this.tipFor.isConnected && this.tipFor.mowerTip?.length) {
+        this.showTip(this.tipFor, this.tipPinned);
+      } else {
+        this.hideTip();
+      }
+    }
+    this.measureSoon();
+  }
+  kind() {
+    return this.config?.layout ?? "full";
+  }
+  measureSoon() {
+    cancelAnimationFrame(this.frame ?? 0);
+    this.frame = requestAnimationFrame(() => this.measure());
+  }
+  /**
+   * Measures what depends on the card's width, a step at a time: a change is drawn and measured again on the next
+   * render, so each measure sees the layout the one before it gave.
+   */
+  measure() {
+    const card = this.renderRoot.querySelector("ha-card");
+    if (!card?.offsetWidth) return;
+    const narrow = card.offsetWidth < NARROW_PX;
+    if (narrow !== this.narrow) {
+      this.narrow = narrow;
+      return;
+    }
+    const kind = this.kind();
+    if (kind === "full") {
+      this.pillFit = this.measurePills(card);
+    } else if (kind === "compact") {
+      const status = `${card.offsetWidth} ${card.querySelector(".status-text")?.textContent ?? ""}`;
+      if (status !== this.marksFor && this.marksKept !== Infinity) {
+        this.marksFor = "";
+        this.marksKept = Infinity;
+        return;
+      }
+      this.marksFor = status;
+      this.marksKept = this.measureMarks(card);
+    } else {
+      this.measureLineSteps(card);
+    }
+  }
+  /**
+   * How many pills keep their words on the line, and how many marks stand for the rest, from every pill's width as it is
+   * laid out, out of sight past the ones in words.
+   */
+  measurePills(card) {
+    const box = card.querySelector(".pills");
+    const pills = [...box?.querySelectorAll(".pill") ?? []];
+    if (!box || !pills.length) return { words: Infinity, marks: 0 };
+    const fit = pillsAndMarks(
+      pills.map((pill) => pill.offsetWidth),
+      box.clientWidth,
+      PILL_GAP_PX,
+      MARK_PX,
+      MARK_GAP_PX
+    );
+    return fit.words >= pills.length ? { words: Infinity, marks: 0 } : fit;
+  }
+  /** How many marks the compact line has room for once its text is whole, at least the one that stands for them all. */
+  measureMarks(card) {
+    const line = card.querySelector(".status");
+    const text = line?.querySelector(".status-text");
+    if (!line || !text || !this.notices.length) return Infinity;
+    const gap = parseFloat(getComputedStyle(line).columnGap) || 0;
+    return marksThatFit(this.notices.length, line.clientWidth - text.scrollWidth - gap, MARK_PX, MARK_GAP_PX);
+  }
+  /**
+   * The line's rest goes to icons and then out as `measureLine()` decides. While the main text is still cut, the line
+   * gives up a step, remembering the width it freed, and takes the step back once the room beside the main text is that
+   * wide and `LINE_ROOM_PX` more. The rest takes whatever the main text leaves, so its width is that room.
+   */
+  measureLineSteps(card) {
+    const fit = measureLine(card, this.lineFit);
+    if (fit.rest !== this.lineFit.rest || fit.label !== this.lineFit.label) {
+      this.lineFit = fit;
+      return;
+    }
+    const main = card.querySelector(".look-line-main");
+    const rest = card.querySelector(".look-line-rest");
+    if (!main || !rest) return;
+    if (main.scrollWidth > main.clientWidth + SLACK_PX3) {
+      if (this.lineSteps < LINE_STEPS) {
+        this.lineFreed = [...this.lineFreed.slice(0, this.lineSteps), this.nextStepWidth(card)];
+        this.lineSteps += 1;
+      }
+    } else if (this.lineSteps > 0 && rest.clientWidth >= this.lineFreed[this.lineSteps - 1] + LINE_ROOM_PX) {
+      this.lineSteps -= 1;
+    }
+  }
+  /** What the line's next step frees: the marks but one, the dock button or the stop button, each with its gap. */
+  nextStepWidth(card) {
+    const marks = card.querySelectorAll(".marks .mark");
+    const gap = (selector) => {
+      const part = card.querySelector(selector);
+      return part ? part.offsetWidth + parseFloat(getComputedStyle(part.parentElement).columnGap || "0") : 0;
+    };
+    if (this.lineSteps === 0) return Math.max(0, marks.length - 1) * (MARK_PX + MARK_GAP_PX);
+    return gap(this.lineSteps === 1 ? ".line-buttons .dock" : ".line-buttons .stop");
   }
   render() {
     if (!this.hass || !this.config) {
       return A;
     }
+    const kind = this.kind();
     const mower = this.hass.states[this.config.entity];
+    const handlers = {
+      pointerover: this.onTipOver,
+      pointerout: this.onTipOut,
+      focusin: this.onTipFocus,
+      focusout: this.onTipBlur
+    };
     if (!mower) {
       const message = this.config.entity ? this.text("common.no_entity", { entity: this.config.entity }) : this.text("common.no_mower");
-      return b2`<ha-card style=${this.cardStyle()}>
-                <div class="message">${message}</div>
+      return b2`<ha-card class="message-card ${this.narrow ? "narrow" : ""}" style="height: ${heightOf(ROWS[kind])}px">
+                <div class="message" title=${message}>${message}</div>
             </ha-card>`;
     }
-    const unavailable = this.activity === "unavailable";
+    const classes = [
+      kind,
+      this.narrow ? "narrow" : "",
+      this.activity === "unavailable" ? "unavailable" : "",
+      kind === "line" ? `look-line look-fit-${this.lineFit.rest}` : ""
+    ].join(" ");
     return b2`
             <ha-card
-                class=${[unavailable ? "unavailable" : "", this.heightStyle() ? "held" : ""].join(" ").trim()}
-                style=${this.cardStyle()}
+                class=${classes}
+                style="height: ${heightOf(ROWS[kind])}px"
                 lang=${this.language()}
+                @pointerover=${handlers.pointerover}
+                @pointerout=${handlers.pointerout}
+                @focusin=${handlers.focusin}
+                @focusout=${handlers.focusout}
+                @click=${this.tipClick}
             >
-                ${this.picture ? this.pictureLayout(mower) : this.gaugeLayout(mower)}
-                <div class="notices">${this.chips()}</div>
-                ${this.buttons(mower)} ${this.picture ? this.footer() : A}
+                ${kind === "line" ? this.lineLayout(mower) : kind === "compact" ? this.compactLayout(mower) : this.fullLayout(mower)}
+                <div class="tip" role="tooltip" hidden></div>
             </ha-card>
         `;
   }
-  /** Without a picture: a ring with the one number that matters now, the name and state beside it. */
-  gaugeLayout(mower) {
+  /** The disc in the mower's state colour, its name, and its state as a pill. */
+  header(mower) {
+    const tone = this.stateTone();
+    return b2`<div class="look-header">
+            <span class="look-disc ${tone}"><ha-icon icon="mdi:robot-mower"></ha-icon></span>
+            <button class="look-title name" title=${this.name()} @click=${() => this.moreInfo(this.config.entity)}>${this.name()}</button>
+            <span class="state-pill ${tone}">${this.stateText(mower)}</span>
+        </div>`;
+  }
+  /** Mowing in the success colour and an error in the error colour, anything else neutral. */
+  stateTone() {
+    return this.activity === "mowing" ? "success" : this.activity === "error" ? "error" : "";
+  }
+  /** The header, the ring or the picture with the lines beside it, a line of pills, and the buttons. */
+  fullLayout(mower) {
+    return b2`
+            <i class="edge"></i>
+            ${this.header(mower)}
+            <i class="gap"></i>
+            ${this.picture ? this.pictureTop() : this.gaugeTop()}
+            <i class="gap"></i>
+            ${this.pills()}
+            <i class="gap"></i>
+            ${this.buttons(mower, false)}
+            <i class="edge"></i>
+        `;
+  }
+  /** The header, the status on one line with the problems as marks, the progress bar's room, and the buttons. */
+  compactLayout(mower) {
+    const progress = hasTask(this.activity) ? numberOf(this.slotState("progress")) : null;
+    return b2`
+            <i class="edge"></i>
+            ${this.header(mower)}
+            <i class="gap"></i>
+            <div class="status">${this.compactStatus(progress)} ${this.marks(this.marksKept)}</div>
+            <i class="gap small"></i>
+            <div class="bar-room">${progress !== null ? this.bar(progress) : A}</div>
+            <i class="gap"></i>
+            ${this.buttons(mower, false)}
+            <i class="edge"></i>
+        `;
+  }
+  /** The compact status: the task's progress, or the battery between tasks, first, then the rest in a quieter colour. */
+  compactStatus(progress) {
+    const battery = this.hasValue("battery") ? this.text("common.battery_value", { battery: this.format("battery") }) : null;
+    let lead;
+    let rest;
+    if (progress !== null) {
+      const left = this.activity === "mowing" ? this.duration(minutesOf(this.slotState("time_left"))) : null;
+      lead = this.text("common.progress_done", { progress: this.percent(progress) });
+      rest = [left ? this.text("common.time_left", { time: left }) : null, battery];
+    } else {
+      lead = battery;
+      rest = [hasTask(this.activity) ? null : this.lastMowedText()];
+    }
+    const parts = rest.filter((part) => !!part);
+    const title = [lead, ...parts].filter(Boolean).join(" \xB7 ");
+    return b2`<span class="status-text" title=${title}
+            >${lead ? b2`<b>${lead}</b>` : A}${parts.map(
+      (part, index) => b2`<span class="quiet">${lead || index ? " \xB7 " : ""}${part}</span>`
+    )}</span
+        >`;
+  }
+  /** One row: the disc, the state and the progress, the battery, the problems as marks, and the buttons as icons. */
+  lineLayout(mower) {
+    const progress = hasTask(this.activity) ? numberOf(this.slotState("progress")) : null;
+    const main = progress !== null ? `${this.stateText(mower)} \xB7 ${this.percent(progress)}` : this.stateText(mower);
+    const parts = this.hasValue("battery") ? [
+      {
+        long: this.text("common.battery_value", { battery: this.format("battery") }),
+        short: this.format("battery"),
+        icon: this.batteryIcon()
+      }
+    ] : [];
+    return b2`
+            <span class="look-disc ${this.stateTone()}"><ha-icon icon="mdi:robot-mower"></ha-icon></span>
+            <button class="look-line-main name" title=${`${this.name()}: ${main}`} @click=${() => this.moreInfo(this.config.entity)}>
+                ${main}
+            </button>
+            ${lineRest(parts, this.lineFit)} ${this.marks(this.lineSteps ? 1 : LINE_MARKS)} ${this.buttons(mower, true)}
+        `;
+  }
+  /** Without a picture: a ring with the one number that matters now, and the lines beside it. */
+  gaugeTop() {
     const task = hasTask(this.activity);
     const progress = task ? numberOf(this.slotState("progress")) : null;
     const battery = numberOf(this.slotState("battery"));
     const ring = progress !== null ? {
       value: progress,
       label: this.text("common.done"),
-      color: this.activity === "mowing" ? "var(--success-color, #4caf50)" : "var(--primary-color)"
+      color: this.activity === "mowing" ? "var(--success-color, #43a047)" : "var(--primary-color)"
     } : battery !== null ? { value: battery, label: this.text("common.battery"), color: this.batteryColor(battery) } : null;
     return b2`
-            <div class="gauge-top${this.splits.top ? " stacked" : ""}">
+            <div class="top">
                 <div class="ring" style="--value: ${ring?.value ?? 0}; --ring-color: ${ring?.color ?? "var(--primary-color)"}">
                     <div>
                         ${ring ? b2`<b>${this.percent(ring.value)}</b><span>${ring.label}</span>` : b2`<ha-icon icon="mdi:robot-mower"></ha-icon>`}
                     </div>
                 </div>
-                <div class="info">
-                    <button class="name" @click=${() => this.moreInfo(this.config.entity)}>${this.name()}</button>
-                    <div class="state ${this.activity}">${this.stateText(mower)}</div>
-                    <div class="lines">${this.lines(progress !== null)}</div>
-                </div>
+                <div class="texts">${this.lines(progress !== null)}</div>
             </div>
         `;
   }
-  /** The lines under the state in the gauge layout. */
+  /** The lines beside the ring. */
   lines(ringShowsProgress) {
     const lines = [];
-    const line = (icon, content, muted = false) => b2`<div class=${muted ? "muted" : ""}><ha-icon icon=${icon}></ha-icon><span>${content}</span></div>`;
-    const battery = this.slotState("battery") ? this.format("battery") : null;
+    const battery = this.hasValue("battery") ? this.format("battery") : null;
     const elapsed = this.duration(minutesOf(this.slotState("elapsed")));
     if (this.activity === "mowing") {
       const left = this.duration(minutesOf(this.slotState("time_left")));
       if (left) {
-        lines.push(line("mdi:timer-sand", this.text("common.time_left", { time: left })));
+        lines.push(this.line("mdi:timer-sand", this.text("common.time_left", { time: left })));
       }
       if (battery && ringShowsProgress) {
         lines.push(
-          line(
+          this.line(
             "mdi:battery-outline",
             elapsed ? this.text("common.battery_elapsed", { battery, elapsed }) : this.text("common.battery_value", { battery }),
             true
           )
         );
       } else if (elapsed) {
-        lines.push(line("mdi:timer-outline", this.text("common.elapsed", { elapsed }), true));
+        lines.push(this.line("mdi:timer-outline", this.text("common.elapsed", { elapsed }), true));
       }
     } else if (hasTask(this.activity)) {
       if (battery && ringShowsProgress) {
-        lines.push(line(this.batteryIcon(), this.text("common.battery_value", { battery })));
+        lines.push(this.line(this.batteryIcon(), this.text("common.battery_value", { battery })));
       }
     } else {
       const mowed = this.lastMowedText();
       if (mowed) {
-        lines.push(line("mdi:history", mowed));
+        lines.push(this.line("mdi:history", mowed));
       }
     }
-    if (this.slotState("mileage") && this.activity !== "mowing") {
-      lines.push(line("mdi:map-marker-distance", this.text("common.mileage", { value: this.format("mileage") }), true));
+    if (this.hasValue("mileage") && this.activity !== "mowing") {
+      lines.push(this.line("mdi:map-marker-distance", this.text("common.mileage", { value: this.format("mileage") }), true));
     }
     return lines;
   }
-  /** With a picture: the picture, and the state large beside it with the battery and the task under it. */
-  pictureLayout(mower) {
+  /** A line with its icon, cut short where it doesn't fit, with its whole text as its tooltip. */
+  line(icon, content, quiet = false) {
+    return b2`<div class="fact ${quiet ? "quiet" : ""}">
+            <ha-icon icon=${icon}></ha-icon><span title=${content}>${content}</span>
+        </div>`;
+  }
+  /** With a picture: the picture, and beside it the battery and the time left, the task's bar, and its progress or the last mowing. */
+  pictureTop() {
     const task = hasTask(this.activity);
     const progress = task ? numberOf(this.slotState("progress")) : null;
     const left = this.activity === "mowing" ? this.duration(minutesOf(this.slotState("time_left"))) : null;
     const elapsed = this.duration(minutesOf(this.slotState("elapsed")));
-    const below = progress !== null ? elapsed && this.activity === "mowing" ? this.text("common.progress_elapsed", { progress: this.percent(progress), elapsed }) : this.text("common.progress_done", { progress: this.percent(progress) }) : task ? null : this.lastMowedText();
+    const battery = this.hasValue("battery") ? `${this.format("battery")}${this.chargingNote()}` : null;
+    const first = [battery, left ? this.text("common.time_left", { time: left }) : null].filter(Boolean).join(" \xB7 ");
+    const below = progress !== null ? elapsed && this.activity === "mowing" ? this.text("common.progress_elapsed", { progress: this.percent(progress), elapsed }) : this.text("common.progress_done", { progress: this.percent(progress) }) : null;
+    const mileage = this.hasValue("mileage") && this.activity !== "mowing" ? this.text("common.mileage", { value: this.format("mileage") }) : null;
     return b2`
-            <div class="picture-top${this.splits.top ? " stacked" : ""}">
+            <div class="top">
                 <button class="picture ${this.pictureClass()}" @click=${() => this.moreInfo(this.config.entity)}>
                     <img src=${this.picture} alt=${this.name()} @load=${this.pictureLoaded} @error=${this.pictureFailed} />
                 </button>
-                <div class="info">
-                    <div class="big-state ${this.activity}">${this.stateText(mower, false)}</div>
-                    <div class="sub">
-                        ${this.slotState("battery") ? b2`<span
-                                      ><ha-icon
-                                          class="battery ${this.batteryIcon().includes("charging") ? "charging" : ""}"
-                                          icon=${this.batteryIcon()}
-                                      ></ha-icon
-                                      ><span class="text">${this.format("battery")}${this.chargingNote()}</span></span
-                                  >` : A}
-                        ${left ? b2`<span
-                                      ><ha-icon icon="mdi:timer-sand"></ha-icon
-                                      ><span class="text">${this.text("common.time_left", { time: left })}</span></span
-                                  >` : A}
-                    </div>
-                    ${progress !== null ? b2`<div class="bar ${this.activity}"><i style="width: ${Math.min(100, Math.max(0, progress))}%"></i></div>` : A}
-                    ${below ? b2`<div class="below">${below}</div>` : A}
+                <div class="texts">
+                    ${first ? this.line(battery ? this.batteryIcon() : "mdi:timer-sand", first) : A}
+                    ${progress !== null ? this.bar(progress) : A} ${below ? this.line("mdi:progress-check", below, true) : A}
+                    ${!task && this.lastMowedText() ? this.line("mdi:history", this.lastMowedText()) : A}
+                    ${mileage ? this.line("mdi:map-marker-distance", mileage, true) : A}
                 </div>
             </div>
         `;
   }
-  footer() {
-    return b2`<div class="footer${this.splits.footer ? " stacked" : ""}">
-            <button class="footer-name" @click=${() => this.moreInfo(this.config.entity)}>${this.name()}</button>
-            ${this.slotState("mileage") && this.activity !== "mowing" ? b2`<span class="footer-distance">${this.text("common.mileage", { value: this.format("mileage") })}</span>` : A}
+  /** The task's progress as a line, in the success colour while mowing. */
+  bar(progress) {
+    return b2`<div class="bar ${this.activity}"><i style="width: ${Math.min(100, Math.max(0, progress))}%"></i></div>`;
+  }
+  /**
+   * The full layout's problems as pills on their line, each opening a popup with its text. Those that don't fit in words
+   * are marks after them, and their pills are laid out out of sight, so they can still be measured. With no problems the
+   * line says so.
+   */
+  pills() {
+    if (!this.notices.length) {
+      return b2`<div class="pills">
+                <span class="all-well"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${this.text("notice.none")}</span>
+            </div>`;
+    }
+    const words = Math.min(this.pillFit.words, this.notices.length);
+    return b2`<div class="pills">
+            ${this.notices.map(
+      (notice, index) => b2`<button
+                        class="pill ${LEVEL_TONES[notice.level]} ${index >= words ? "aside" : ""}"
+                        data-tip
+                        tabindex=${index >= words ? -1 : 0}
+                        aria-hidden=${index >= words ? "true" : "false"}
+                        .mowerTip=${[notice]}
+                    >
+                        <ha-icon icon=${NOTICE_ICONS[notice.id]}></ha-icon>${this.noticeLabel(notice)}
+                    </button>`
+    )}
+            ${this.marks(this.pillFit.marks, this.notices.slice(words))}
         </div>`;
   }
-  /** What is wrong, as chips. The selected one's text opens under them; selecting it again closes it. */
-  chips() {
-    if (!this.notices.length) {
-      return A;
-    }
-    const open = this.notices.find((notice) => notice.id === this.selected);
-    return b2`
-            <div class="chips">
-                ${this.notices.map(
-      (notice) => b2`
-                        <button
-                            class="chip ${notice.level} ${notice.id === this.selected ? "selected" : ""}"
-                            aria-expanded=${notice.id === this.selected}
-                            @click=${() => this.selected = notice.id === this.selected ? null : notice.id}
-                        >
-                            <ha-icon icon=${NOTICE_ICONS[notice.id]}></ha-icon>${this.chipLabel(notice)}
-                        </button>
-                    `
+  /** Problems as marks, at most `max`, the last one standing for itself and the rest with a badge of their count. */
+  marks(max, shown = this.notices) {
+    if (!shown.length) return A;
+    const drawn = Math.max(1, Math.min(max, shown.length));
+    const groups = shown.slice(0, drawn - 1).map((notice) => [notice]);
+    groups.push(shown.slice(drawn - 1));
+    return b2`<span class="marks">
+            ${groups.map(
+      (group) => b2`<button
+                        class="mark ${LEVEL_TONES[group[0].level]}"
+                        data-tip
+                        aria-label=${group.map((notice) => this.noticeLabel(notice)).join(", ")}
+                        .mowerTip=${group}
+                    >
+                        <ha-icon icon=${NOTICE_ICONS[group[0].id]}></ha-icon>
+                        ${group.length > 1 ? b2`<span class="badge">${group.length}</span>` : A}
+                    </button>`
     )}
-            </div>
-            ${open ? b2`<div class="detail ${open.level}">
-                          <span>${this.chipText(open)}</span>
-                          ${this.dismissible(open) ? b2`<button class="dismiss" @click=${() => this.dismiss(open)}>${this.text("notice.dismiss")}</button>` : A}
-                      </div>` : A}
-        `;
+        </span>`;
+  }
+  /**
+   * Shows the popup under its part, or over it where the card has no room below, and inside the card's sides. Each
+   * problem is a block: its icon and name as its header, its text under that, and a button to dismiss an error the
+   * mower is past.
+   */
+  showTip(target, pinned) {
+    const card = this.renderRoot.querySelector("ha-card");
+    const tip = card?.querySelector(":scope > .tip");
+    const shown = target.mowerTip;
+    if (!card || !tip || !shown?.length) return;
+    D(
+      shown.map(
+        (notice) => b2`<div class="tip-block ${LEVEL_TONES[notice.level]}">
+                        <div class="tip-title"><ha-icon icon=${NOTICE_ICONS[notice.id]}></ha-icon>${this.noticeLabel(notice)}</div>
+                        <div class="tip-text">${this.noticeText(notice)}</div>
+                        ${this.dismissible(notice) ? b2`<div class="tip-buttons">
+                                      <button class="dismiss" @click=${() => this.dismiss(notice)}>${this.text("notice.dismiss")}</button>
+                                  </div>` : A}
+                    </div>`
+      ),
+      tip
+    );
+    tip.hidden = false;
+    tip.classList.toggle("pinned", pinned);
+    this.tipFor?.classList.remove("open");
+    target.classList.toggle("open", pinned);
+    this.tipFor = target;
+    this.tipPinned = pinned;
+    if (pinned) document.addEventListener("click", this.outsideClick, true);
+    const box = card.getBoundingClientRect();
+    const scale = card.offsetWidth ? box.width / card.offsetWidth : 1;
+    const part = target.getBoundingClientRect();
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
+    const centre = (part.left + part.width / 2 - box.left) / scale;
+    const below = (part.bottom - box.top) / scale + TIP_GAP_PX;
+    const above = (part.top - box.top) / scale - TIP_GAP_PX - height;
+    tip.style.left = `${Math.max(TIP_GAP_PX, Math.min(card.clientWidth - width - TIP_GAP_PX, centre - width / 2))}px`;
+    tip.style.top = `${below + height <= card.clientHeight || above < 0 ? below : above}px`;
   }
   /**
    * An error the mower is past but its sensor still reports, as Mammotion's low battery while it charges. One the
@@ -2186,11 +2277,12 @@ var MowerStatusCard = class extends i4 {
       localStorage.setItem(`mower-status-card.dismissed.${entityId}`, notice.values.time);
     } catch {
     }
+    this.hideTip();
   }
-  chipLabel(notice) {
+  noticeLabel(notice) {
     return this.text(`notice.${notice.id}`, notice.values);
   }
-  chipText(notice) {
+  noticeText(notice) {
     const values = notice.values;
     switch (notice.id) {
       case "error": {
@@ -2217,8 +2309,12 @@ var MowerStatusCard = class extends i4 {
         return this.text(`notice.${notice.id}_text`, values);
     }
   }
-  /** The big button, then Cancel and Dock as icons. A button the mower can't use is left out, one it can't use now is greyed. */
-  buttons(mower) {
+  /**
+   * The main button, then cancel and dock as round icon buttons: on a line all three as icons, the dock and then the
+   * cancel button left out as the line gives them up. A button the mower can't use is left out, one it can't use now is
+   * greyed.
+   */
+  buttons(mower, line) {
     const unavailable = this.activity === "unavailable";
     const features = Number(mower.attributes.supported_features ?? 0);
     const main = mainAction(this.activity, features);
@@ -2228,12 +2324,8 @@ var MowerStatusCard = class extends i4 {
       continue: { icon: "mdi:play-pause", enabled: !!this.slots.continue || !!(features & FEATURE_START_MOWING) },
       start: { icon: "mdi:play", enabled: !!(features & FEATURE_START_MOWING) }
     }[main];
-    return b2`
-            <div class="buttons${this.splits.buttons ? " split" : ""}">
-                <button class="button main ${main}" ?disabled=${unavailable || !mainParts.enabled} @click=${() => this.main(main)}>
-                    <ha-icon icon=${mainParts.icon}></ha-icon>${this.text(this.mainLabel(main))}
-                </button>
-                ${this.config.show_cancel === false ? A : this.slots.cancel ? this.stopButton(
+    const label = this.text(this.mainLabel(main));
+    const stop = this.config.show_cancel === false || line && this.lineSteps >= STOP_STEP ? A : this.slots.cancel ? this.stopButton(
       "cancel",
       unavailable,
       () => this.perform("button.press", this.slots.cancel, { text: this.text("action.cancel_confirm") })
@@ -2241,16 +2333,28 @@ var MowerStatusCard = class extends i4 {
       "stop",
       unavailable,
       () => this.perform("lawn_mower.stop", this.config.entity, { text: this.text("action.stop_confirm") })
-    ) : A}
-                ${features & FEATURE_DOCK && main !== "dock" ? b2`<button
-                              class="button icon"
-                              title=${this.text("action.dock")}
-                              aria-label=${this.text("action.dock")}
-                              ?disabled=${unavailable || this.activity === "docked" || this.charging()}
-                              @click=${() => this.perform("lawn_mower.dock", this.config.entity)}
-                          >
-                              <ha-icon icon="mdi:home-import-outline"></ha-icon>
-                          </button>` : A}
+    ) : A;
+    const dock = features & FEATURE_DOCK && main !== "dock" && !(line && this.lineSteps >= DOCK_STEP) ? b2`<button
+                      class="round dock"
+                      title=${this.text("action.dock")}
+                      aria-label=${this.text("action.dock")}
+                      ?disabled=${unavailable || this.activity === "docked" || this.charging()}
+                      @click=${() => this.perform("lawn_mower.dock", this.config.entity)}
+                  >
+                      <ha-icon icon="mdi:home-import-outline"></ha-icon>
+                  </button>` : A;
+    return b2`
+            <div class=${line ? "line-buttons" : "buttons"}>
+                <button
+                    class=${line ? "round main" : "main"}
+                    title=${label}
+                    aria-label=${label}
+                    ?disabled=${unavailable || !mainParts.enabled}
+                    @click=${() => this.main(main)}
+                >
+                    <ha-icon icon=${mainParts.icon}></ha-icon>${line ? A : b2`<span>${label}</span>`}
+                </button>
+                ${stop} ${dock}
             </div>
         `;
   }
@@ -2260,7 +2364,7 @@ var MowerStatusCard = class extends i4 {
    */
   stopButton(kind, unavailable, press) {
     return b2`<button
-            class="button icon"
+            class="round stop"
             title=${this.text(`action.${kind}`)}
             aria-label=${this.text(`action.${kind}`)}
             ?disabled=${unavailable || !hasTask(this.activity)}
@@ -2422,7 +2526,7 @@ var MowerStatusCard = class extends i4 {
       return null;
     }
     if ("end" in this.lastMowed) {
-      return this.markup("common.last_mowed", { when: this.whenMarkup(this.lastMowed.end) });
+      return this.text("common.last_mowed", { when: this.whenText(this.lastMowed.end) });
     }
     const days = Math.floor((Date.now() - this.lastMowed.since) / 864e5);
     return days >= 2 ? this.text("common.last_mowed_long_ago", { days: String(days) }) : null;
@@ -2446,15 +2550,6 @@ var MowerStatusCard = class extends i4 {
   }
   whenText(time) {
     return this.text("when.format", this.whenParts(time));
-  }
-  /**
-   * The day and the time each stay whole, and the two together move to a line of their own before they part:
-   * "Leikkasi viimeksi" / "ke 14.10. klo 15.18", and only then "ke 14.10." / "klo 15.18".
-   */
-  whenMarkup(time) {
-    const { day, time: clock } = this.whenParts(time);
-    const parts = { day: b2`<span class="whole">${day}</span>`, time: b2`<span class="whole">${clock}</span>` };
-    return b2`<span class="when">${this.markup("when.format", parts)}</span>`;
   }
   /** "46 %" in Finnish, "46%" in English: each language's own way, as Home Assistant writes the battery. */
   percent(value) {
@@ -2500,11 +2595,11 @@ var MowerStatusCard = class extends i4 {
     if (level === null) {
       return "mdi:battery-unknown";
     }
-    const step2 = Math.round(level / 10) * 10;
+    const step = Math.round(level / 10) * 10;
     if (this.charging()) {
-      return step2 >= 100 ? "mdi:battery-charging-100" : `mdi:battery-charging-${Math.max(10, step2)}`;
+      return step >= 100 ? "mdi:battery-charging-100" : `mdi:battery-charging-${Math.max(10, step)}`;
     }
-    return step2 >= 100 ? "mdi:battery" : step2 < 10 ? "mdi:battery-outline" : `mdi:battery-${step2}`;
+    return step >= 100 ? "mdi:battery" : step < 10 ? "mdi:battery-outline" : `mdi:battery-${step}`;
   }
   batteryColor(level) {
     if (level < 15) {
@@ -2529,6 +2624,10 @@ var MowerStatusCard = class extends i4 {
     const id = this.slots[slot];
     return id ? this.hass?.states[id] : void 0;
   }
+  /** Whether a slot holds a number to show, as an unavailable or unknown sensor has none. */
+  hasValue(slot) {
+    return numberOf(this.slotState(slot)) !== null;
+  }
   slotStates() {
     return Object.fromEntries(
       Object.keys(this.slots).map((slot) => [slot, this.slotState(slot)]).filter(([, entity]) => !!entity)
@@ -2544,29 +2643,62 @@ var MowerStatusCard = class extends i4 {
   text(key, values = {}) {
     return translate(this.language(), key).replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
   }
-  /** Like text(), with markup in place of `{name}`. */
-  markup(key, values) {
-    const parts = translate(this.language(), key).split(/\{(\w+)\}/);
-    return b2`${parts.map((part, index) => index % 2 ? values[part] ?? `{${part}}` : part)}`;
-  }
   language() {
     return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
   }
   static get styles() {
     return [
+      lookHeader,
+      lookLine,
       i`
-                /* A column, so that with a height of its own the mower's status, the buttons and the footer stay put and the
-               notices between them scroll. */
+                /*
+                 * A column of the card's height, its rows', with a gap between each two parts. What the rows leave over
+                 * widens the gaps first, by up to 12 px each, and the edges above and below take the rest.
+                 */
                 ha-card {
                     box-sizing: border-box;
-                    /* ha-card's own transition covers every property, so the card would shrink slowly to the rows it fills. */
+                    /* ha-card's own transition covers every property, so the card would change size slowly. */
                     transition: none;
                     display: flex;
                     flex-direction: column;
-                    overflow: hidden;
+                    position: relative;
+                    padding: 16px;
                     container-type: inline-size;
-                    padding: 14px;
                     font-variant-numeric: tabular-nums;
+                }
+
+                ha-card.narrow {
+                    padding: 12px;
+                }
+
+                ha-card.line {
+                    flex-direction: row;
+                    padding: 12px;
+                }
+
+                .gap,
+                .edge {
+                    display: block;
+                    flex: none;
+                }
+
+                .gap {
+                    flex: 1000 0 12px;
+                    max-height: 24px;
+                }
+
+                .gap.small {
+                    flex-basis: 8px;
+                    max-height: 20px;
+                }
+
+                /* Four rows leave the full layout 12 px gaps, less beside a picture whose texts stand taller than it. */
+                .full .gap {
+                    flex-basis: 8px;
+                }
+
+                .edge {
+                    flex: 1 0 0;
                 }
 
                 button {
@@ -2579,80 +2711,124 @@ var MowerStatusCard = class extends i4 {
                     text-align: inherit;
                 }
 
+                button:focus-visible {
+                    outline: 2px solid var(--primary-color);
+                    outline-offset: 1px;
+                }
+
                 ha-icon {
                     --mdc-icon-size: 16px;
                     flex: none;
+                    display: flex;
                 }
 
                 .message {
-                    padding: 8px 2px;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    font-size: 13px;
+                    line-height: 20px;
                     color: var(--secondary-text-color);
+                }
+
+                .look-disc.success,
+                .look-disc.error {
+                    --look-state: var(--state);
+                }
+
+                .success {
+                    --state: var(--success-color, #43a047);
+                }
+
+                .error {
+                    --state: var(--error-color, #db4437);
+                }
+
+                .warning {
+                    --state: var(--warning-color, #ffa600);
                 }
 
                 .info {
+                    --state: var(--info-color, #039be5);
+                }
+
+                .unavailable .look-disc {
+                    opacity: 0.5;
+                }
+
+                /* The name opens the mower, and is underlined on hover as a text button is. */
+                .name {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                /* The state: a pill that shows, in its colour on a 15 % tint, or neutral. */
+                .state-pill {
+                    flex: none;
+                    max-width: 50%;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    font-size: 12px;
+                    line-height: 18px;
+                    padding: 0 8px;
+                    border-radius: 999px;
+                    color: var(--secondary-text-color);
+                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                }
+
+                .state-pill.success,
+                .state-pill.error {
+                    color: var(--state);
+                    background: color-mix(in srgb, var(--state) 15%, transparent);
+                }
+
+                /* The ring or the picture, and the lines beside it, each one line cut short. */
+                .top {
+                    flex: none;
+                    display: flex;
+                    align-items: center;
+                    gap: 14px;
                     min-width: 0;
                 }
 
-                .name {
-                    display: block;
-                    font-size: 17px;
-                    font-weight: 500;
-                    line-height: 1.3;
-                    overflow-wrap: anywhere;
-                }
-
-                .state {
-                    color: var(--secondary-text-color);
-                }
-
-                .state.mowing,
-                .big-state.mowing {
-                    color: var(--success-color, #4caf50);
-                }
-
-                .state.error,
-                .big-state.error {
-                    color: var(--error-color, #db4437);
-                }
-
-                /* The gauge layout. */
-                /* The row gap is the stacked layout's, so either gap measures the same stacked or not. */
-                .gauge-top {
-                    flex: none;
-                    display: flex;
-                    gap: 10px 14px;
-                    align-items: center;
-                }
-
                 .ring {
-                    --size: 92px;
+                    --size: 76px;
                     width: var(--size);
                     height: var(--size);
                     flex: none;
                     border-radius: 50%;
                     display: grid;
                     place-items: center;
-                    background: conic-gradient(var(--ring-color) calc(var(--value) * 1%), var(--secondary-background-color) 0);
+                    background: conic-gradient(
+                        var(--ring-color) calc(var(--value) * 1%),
+                        color-mix(in srgb, var(--secondary-text-color) 14%, transparent) 0
+                    );
                 }
 
                 .ring > div {
-                    width: calc(var(--size) - 16px);
-                    height: calc(var(--size) - 16px);
+                    width: calc(var(--size) - 14px);
+                    height: calc(var(--size) - 14px);
                     border-radius: 50%;
-                    background: var(--ha-card-background, var(--card-background-color));
+                    background: var(--ha-card-background, var(--card-background-color, #fff));
                     display: grid;
                     place-content: center;
+                    justify-items: center;
                     text-align: center;
                 }
 
                 .ring b {
-                    display: block;
                     font-size: 20px;
+                    line-height: 24px;
                     font-weight: 500;
                 }
 
                 .ring span {
                     font-size: 11px;
+                    line-height: 14px;
                     color: var(--secondary-text-color);
                 }
 
@@ -2661,63 +2837,81 @@ var MowerStatusCard = class extends i4 {
                     color: var(--secondary-text-color);
                 }
 
-                .lines {
-                    margin-top: 6px;
-                    font-size: 13px;
+                .narrow .ring {
+                    --size: 72px;
                 }
 
-                .lines div {
+                .narrow .ring b {
+                    font-size: 17px;
+                    line-height: 20px;
+                }
+
+                .texts {
+                    flex: 1 1 auto;
+                    min-width: 0;
                     display: flex;
+                    flex-direction: column;
+                    gap: 4px;
+                }
+
+                .fact {
+                    display: flex;
+                    align-items: center;
                     gap: 6px;
-                    align-items: flex-start;
+                    min-width: 0;
+                    font-size: 13px;
+                    line-height: 20px;
                 }
 
-                .when {
-                    display: inline-block;
-                }
-
-                .whole {
-                    white-space: nowrap;
-                }
-
-                .lines ha-icon,
-                .muted {
+                .fact ha-icon {
                     color: var(--secondary-text-color);
                 }
 
-                /* The picture layout. */
-                .picture-top {
-                    flex: none;
-                    display: grid;
-                    grid-template-columns: 120px minmax(0, 1fr);
-                    gap: 12px;
-                    align-items: center;
+                .fact > span {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .quiet {
+                    color: var(--secondary-text-color);
                 }
 
                 .picture {
-                    width: 120px;
-                    height: 96px;
+                    position: relative;
+                    flex: none;
+                    width: 100px;
+                    height: 76px;
                     display: flex;
                     align-items: center;
                     justify-content: center;
+                    border-radius: 10px;
+                }
+
+                .narrow .picture {
+                    width: 80px;
+                    height: 72px;
                 }
 
                 /* Mammotion's model pictures have transparent margins of their own, so they fill a framed box. A cut-out of the
-               mower's own gets the same box, with room around it. */
+                   mower's own gets the same box, with room around it. */
                 .picture.model,
                 .picture.framed {
-                    border-radius: 10px;
                     overflow: hidden;
                     background: radial-gradient(circle at 50% 60%, var(--divider-color), var(--secondary-background-color));
                 }
 
                 .picture.model img {
-                    width: 128px;
+                    width: 108px;
                     margin-top: 8px;
                 }
 
-                /* Any other picture is shown whole, with no frame, as it may well have a background of its own. The rounded
-               corners are the picture's own, and it sits in the middle of its box. */
+                .narrow .picture.model img {
+                    width: 88px;
+                }
+
+                /* Any other picture is shown whole, with no frame, as it may well have a background of its own. */
                 .picture.own img {
                     max-width: 100%;
                     max-height: 100%;
@@ -2725,8 +2919,8 @@ var MowerStatusCard = class extends i4 {
                 }
 
                 .picture.framed img {
-                    max-width: 100px;
-                    max-height: 76px;
+                    max-width: calc(100% - 16px);
+                    max-height: calc(100% - 12px);
                     border-radius: 0;
                 }
 
@@ -2734,320 +2928,343 @@ var MowerStatusCard = class extends i4 {
                     filter: grayscale(1) brightness(0.75);
                 }
 
-                /* A long state breaks where the language hyphenates it, never at any letter. */
-                .big-state {
-                    font-size: 22px;
-                    font-weight: 500;
-                    line-height: 1.2;
-                    hyphens: auto;
-                    overflow-wrap: break-word;
-                }
-
-                .sub {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 4px 12px;
-                    margin-top: 4px;
-                    font-size: 13px;
-                }
-
-                .sub > span {
-                    display: flex;
-                    align-items: center;
-                    gap: 4px;
-                }
-
-                /* An upright battery is drawn 4 px inside its 16 px icon, and with its charging bolt 1 px, so the drawn battery is
-               pulled into line with the texts under it, about 5 px from its number. */
-                .sub ha-icon.battery {
-                    margin: 0 -3px 0 -4px;
-                }
-
-                .sub ha-icon.battery.charging {
-                    margin: 0 0 0 -1px;
-                }
-
+                /* A progress line, 4 px on a 14 % tint, that slides to a new value. */
                 .bar {
-                    height: 6px;
-                    margin-top: 8px;
-                    border-radius: 3px;
+                    flex: none;
+                    height: 4px;
+                    border-radius: 2px;
                     overflow: hidden;
-                    background: var(--secondary-background-color);
+                    background: color-mix(in srgb, var(--secondary-text-color) 14%, transparent);
+                }
+
+                .texts .bar {
+                    margin: 4px 0;
                 }
 
                 .bar i {
                     display: block;
                     height: 100%;
-                    border-radius: 3px;
+                    border-radius: 2px;
                     background: var(--primary-color);
+                    transition:
+                        width 0.6s ease-out,
+                        background-color 0.6s ease-out;
                 }
 
                 .bar.mowing i {
-                    background: var(--success-color, #4caf50);
+                    background: var(--success-color, #43a047);
                 }
 
-                .below {
-                    margin-top: 4px;
-                    font-size: 12px;
-                    color: var(--secondary-text-color);
+                .bar-room {
+                    flex: none;
+                    height: 4px;
                 }
 
-                /* The name takes the room the distance leaves, so a long one, such as a device's serial number, wraps rather than
-               the distance, or in a held card is cut short. */
-                .footer-name {
-                    flex: 1 1 0;
-                    min-width: 0;
-                    overflow-wrap: anywhere;
-                }
-
-                .footer {
+                /* The compact status: one line, its text cut short before the marks at its end. */
+                .status {
                     flex: none;
                     display: flex;
-                    gap: 2px 8px;
-                    margin-top: 12px;
-                    font-size: 12px;
-                    color: var(--secondary-text-color);
+                    align-items: center;
+                    gap: 10px;
+                    height: 24px;
+                    min-width: 0;
                 }
 
-                /*
-                 * Notices. The padding, taken back by the margin, keeps a focused chip's or button's outline clear of the
-                 * scrolling sides and bottom. None at the top, where it would lie over the picture or ring above and take its taps.
-                 */
-                /* The room a whole row leaves over, when there is any, goes above the notices, under the top part. */
-                .notices {
+                .status-text {
                     flex: 1 1 auto;
-                    min-height: 0;
-                    overflow-y: auto;
-                    scrollbar-width: thin;
-                    margin: var(--mower-spare, 0px) -4px -4px;
-                    padding: 0 4px 4px;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    font-size: 13px;
+                    line-height: 20px;
                 }
 
-                .chips {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 6px;
-                    margin-top: 12px;
+                .status-text b {
+                    font-weight: 600;
                 }
 
-                .chip {
+                /* The full layout's line of pills, always kept, or of marks in their place. */
+                .pills {
+                    flex: none;
+                    position: relative;
                     display: flex;
                     align-items: center;
-                    gap: 5px;
-                    padding: 4px 10px;
+                    gap: 6px;
+                    height: 26px;
+                    min-width: 0;
+                }
+
+                /* Pills that open a popup, as card-look.md has them: measured as pills that choose, in their status's colour. */
+                .pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    box-sizing: border-box;
+                    height: 26px;
+                    padding: 3px 10px 3px 8px;
                     border: 1px solid transparent;
                     border-radius: 999px;
                     font-size: 12px;
-                    color: var(--notice);
-                    background: color-mix(in srgb, var(--notice) 18%, transparent);
-                }
-
-                .chip.selected {
-                    border-color: currentColor;
-                }
-
-                .chip.red,
-                .detail.red {
-                    --notice: var(--error-color, #db4437);
-                }
-
-                .chip.amber,
-                .detail.amber {
-                    --notice: var(--warning-color, #ffa600);
-                }
-
-                .chip.blue,
-                .detail.blue {
-                    --notice: var(--info-color, #039be5);
-                }
-
-                /* An integration's error can come in steps, one per line. */
-                .detail {
-                    display: flex;
-                    flex-wrap: wrap;
-                    align-items: baseline;
-                    gap: 6px 12px;
-                    white-space: pre-line;
-                    margin-top: 8px;
-                    padding: 9px 11px;
-                    border-radius: 8px;
-                    font-size: 13px;
-                    background: color-mix(in srgb, var(--notice) 15%, transparent);
-                    overflow-wrap: anywhere;
-                }
-
-                /* Beside a text short enough to share its line, else on a line of its own, at the right either way. */
-                .dismiss {
-                    margin-left: auto;
-                    padding: 2px 10px;
-                    border: 1px solid currentColor;
-                    border-radius: 999px;
-                    font-size: 12px;
-                    color: var(--notice);
-                }
-
-                /* Held to a height, every text of the status keeps to one line, cut short when it is longer, so the status is as
-                   tall with any texts as the minimum the card gives Home Assistant for its width. */
-                .held .name,
-                .held .state,
-                .held .lines div > span,
-                .held .big-state,
-                .held .sub .text,
-                .held .below,
-                .held .footer-name {
+                    line-height: 18px;
                     white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
+                    color: var(--primary-text-color);
+                    background: color-mix(in srgb, var(--state) 15%, transparent);
                 }
 
-                /* A button is as wide as its text, even as a block, so the name is held to the width it has. */
-                .held .name {
-                    max-width: 100%;
+                .pill ha-icon,
+                .mark ha-icon {
+                    color: var(--state);
                 }
 
-                .held .sub {
-                    flex-wrap: nowrap;
+                /* While marks stand in their place: laid out out of sight, so their widths can still be measured. */
+                .pill.aside {
+                    position: absolute;
+                    visibility: hidden;
+                    pointer-events: none;
                 }
 
-                .held .sub > span {
-                    min-width: 0;
+                .pill.open,
+                .mark.open {
+                    border-color: var(--state);
                 }
 
-                /* Buttons. */
+                .all-well {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    height: 26px;
+                    font-size: 12px;
+                    line-height: 18px;
+                    color: var(--secondary-text-color);
+                }
+
+                .all-well ha-icon {
+                    color: var(--success-color, #43a047);
+                }
+
+                /* The marks: a pill's tint in a 24 px circle with only its icon, the last one with a badge of its count. */
+                .marks {
+                    flex: none;
+                    display: flex;
+                    gap: 4px;
+                }
+
+                .mark {
+                    position: relative;
+                    display: grid;
+                    place-items: center;
+                    box-sizing: border-box;
+                    width: 24px;
+                    height: 24px;
+                    border: 1px solid transparent;
+                    border-radius: 50%;
+                    background: color-mix(in srgb, var(--state) 15%, transparent);
+                }
+
+                .badge {
+                    position: absolute;
+                    top: -4px;
+                    right: -5px;
+                    min-width: 14px;
+                    height: 14px;
+                    box-sizing: border-box;
+                    padding: 0 3px;
+                    border-radius: 999px;
+                    font-size: 10px;
+                    line-height: 14px;
+                    font-weight: 700;
+                    text-align: center;
+                    color: var(--ha-card-background, var(--card-background-color, #fff));
+                    background: var(--state);
+                }
+
+                /* The buttons: the main one a filled pill in the primary colour, cancel and dock round, all 44 px. */
                 .buttons {
                     flex: none;
                     display: flex;
                     gap: 8px;
-                    margin-top: 12px;
+                    min-width: 0;
                 }
 
-                .button {
+                .main {
+                    flex: 1 1 auto;
+                    min-width: 0;
+                    height: 44px;
                     display: flex;
                     align-items: center;
                     justify-content: center;
                     gap: 8px;
-                    min-height: 44px;
                     padding: 0 12px;
-                    border-radius: 10px;
-                    background: var(--secondary-background-color);
-                }
-
-                .button ha-icon {
+                    border-radius: 999px;
+                    font-weight: 500;
+                    color: var(--text-primary-color, #fff);
+                    background: var(--primary-color);
                     --mdc-icon-size: 20px;
                 }
 
-                .button.main {
-                    flex: 1;
+                .main span {
                     min-width: 0;
-                    background: var(--primary-color);
-                    color: var(--text-primary-color, #fff);
-                    font-weight: 500;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
                 }
 
-                .button.main.pause {
-                    background: var(--success-color, #4caf50);
+                .round {
+                    flex: none;
+                    display: grid;
+                    place-items: center;
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 50%;
+                    color: var(--primary-text-color);
+                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                    --mdc-icon-size: 20px;
                 }
 
-                .button.icon {
-                    width: 46px;
+                .round.stop {
+                    background: color-mix(in srgb, var(--error-color, #db4437) 15%, transparent);
+                }
+
+                .round.main {
                     padding: 0;
+                    color: var(--text-primary-color, #fff);
+                    background: var(--primary-color);
                 }
 
-                .button:disabled {
-                    opacity: 0.35;
+                button:disabled {
+                    opacity: 0.38;
                     cursor: default;
                 }
 
-                /* The main button on a row of its own when its longest label doesn't fit beside the icon buttons, as measured. */
-                .buttons.split {
-                    flex-wrap: wrap;
-                }
-
-                .buttons.split .button.main {
-                    flex-basis: 100%;
-                }
-
-                .buttons.split .button.icon {
-                    flex: 1;
-                }
-
-                /* The ring or the picture above the texts when a word of theirs would break beside it or they would be taller
-                   there, as measured, and in a held card in the very narrow layout. */
-                .gauge-top.stacked {
-                    flex-direction: column;
-                    align-items: flex-start;
-                }
-
-                /* The texts as wide as the card, so a held one is cut at its edge rather than running past it. */
-                .gauge-top.stacked .info {
-                    align-self: stretch;
-                }
-
-                .picture-top.stacked {
-                    grid-template-columns: minmax(0, 1fr);
-                }
-
-                /* The distance under the name when the name's longest word doesn't fit beside it or the name would be taller
-                   there, as measured. */
-                .footer.stacked {
-                    flex-direction: column;
-                }
-
-                /* Measuring: each text at its longest word, never broken inside one, and the distance whole on one line. */
-                ha-card.measuring :is(.name, .state, .lines > div > span, .big-state, .sub .text, .below, .footer-name) {
-                    flex: none;
-                    width: min-content;
-                    overflow-wrap: normal;
-                    hyphens: manual;
-                }
-
-                ha-card.measuring .footer-distance {
-                    flex: none;
-                    width: max-content;
-                }
-
-                /* A narrow card: smaller ring and picture, so the texts keep their room. */
-                @container (max-width: 300px) {
-                    .ring {
-                        --size: 76px;
-                    }
-
-                    .ring b {
-                        font-size: 17px;
-                    }
-
-                    .picture-top {
-                        grid-template-columns: 72px minmax(0, 1fr);
-                        gap: 10px;
-                    }
-
-                    .picture {
-                        width: 72px;
-                        height: 64px;
-                    }
-
-                    .picture.model img {
-                        width: 80px;
-                    }
-
-                    .picture.framed img {
-                        max-width: 60px;
-                        max-height: 52px;
-                    }
-
-                    .big-state {
-                        font-size: 17px;
-                    }
-                }
-
-                /* A very narrow card, a half of a phone's section: the main button without its icon. */
-                @container (max-width: 220px) {
-                    .button.main ha-icon {
+                /* Where the card is too narrow for the main button's words beside its icon, the icon goes first. A card of 260 px. */
+                @container (max-width: 234px) {
+                    .main ha-icon {
                         display: none;
                     }
                 }
-            `,
-      fadeStyles
+
+                /* The line: the shared one, with its marks and its buttons as 32 px icons at its end. */
+                .line-buttons {
+                    flex: none;
+                    display: flex;
+                    gap: 6px;
+                }
+
+                .line-buttons .round {
+                    width: 32px;
+                    height: 32px;
+                    --mdc-icon-size: 18px;
+                }
+
+                .look-line-main.name {
+                    color: var(--primary-text-color);
+                }
+
+                /* The tooltip box with 8 px of padding, as hosts-overview-card's blocks: a problem's icon and name above its text. */
+                .tip {
+                    position: absolute;
+                    z-index: 2;
+                    width: min(240px, calc(100% - 12px));
+                    box-sizing: border-box;
+                    padding: 8px;
+                    border-radius: 8px;
+                    font-size: 11px;
+                    line-height: 15px;
+                    white-space: normal;
+                    color: var(--primary-text-color);
+                    background: var(--card-background-color, #fff);
+                    border: 1px solid var(--divider-color);
+                    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+                    pointer-events: none;
+                }
+
+                .tip[hidden] {
+                    display: none;
+                }
+
+                .tip.pinned {
+                    pointer-events: auto;
+                }
+
+                .tip-block + .tip-block {
+                    margin-top: 8px;
+                }
+
+                .tip-title {
+                    display: flex;
+                    align-items: center;
+                    gap: 4px;
+                    margin-bottom: 4px;
+                    font-weight: 600;
+                    --mdc-icon-size: 13px;
+                }
+
+                .tip-title ha-icon {
+                    color: var(--state);
+                }
+
+                .tip-text {
+                    white-space: pre-line;
+                    overflow-wrap: anywhere;
+                }
+
+                .tip-buttons {
+                    display: flex;
+                    justify-content: flex-end;
+                    margin-top: 6px;
+                }
+
+                .dismiss {
+                    font-size: 11px;
+                    line-height: 15px;
+                    padding: 1px 8px;
+                    border: 1px solid var(--divider-color);
+                    border-radius: 999px;
+                }
+
+                @media (hover: hover) {
+                    .name:hover {
+                        text-decoration: underline;
+                    }
+
+                    .picture::after {
+                        content: "";
+                        position: absolute;
+                        inset: 0;
+                        border-radius: inherit;
+                        pointer-events: none;
+                    }
+
+                    .picture:hover::after {
+                        background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                    }
+
+                    .pill:not(.open):hover,
+                    .mark:not(.open):hover,
+                    .dismiss:hover {
+                        border-color: var(--secondary-text-color);
+                    }
+
+                    .main:not(:disabled):hover {
+                        filter: brightness(1.1);
+                    }
+
+                    .round:not(.main):not(.stop):not(:disabled):hover {
+                        background: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+                    }
+
+                    .round.stop:not(:disabled):hover {
+                        background: color-mix(in srgb, var(--error-color, #db4437) 26%, transparent);
+                    }
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .bar i {
+                        transition: none;
+                    }
+                }
+            `
     ];
   }
 };
@@ -3060,9 +3277,6 @@ __decorateClass([
 __decorateClass([
   r5()
 ], MowerStatusCard.prototype, "config", 2);
-__decorateClass([
-  r5()
-], MowerStatusCard.prototype, "selected", 2);
 __decorateClass([
   r5()
 ], MowerStatusCard.prototype, "picture", 2);
@@ -3080,19 +3294,23 @@ __decorateClass([
 ], MowerStatusCard.prototype, "dismissals", 2);
 __decorateClass([
   r5()
-], MowerStatusCard.prototype, "filled", 2);
+], MowerStatusCard.prototype, "narrow", 2);
 __decorateClass([
   r5()
-], MowerStatusCard.prototype, "spare", 2);
+], MowerStatusCard.prototype, "pillFit", 2);
 __decorateClass([
   r5()
-], MowerStatusCard.prototype, "widthClass", 2);
+], MowerStatusCard.prototype, "marksKept", 2);
 __decorateClass([
   r5()
-], MowerStatusCard.prototype, "splits", 2);
+], MowerStatusCard.prototype, "lineFit", 2);
+__decorateClass([
+  r5()
+], MowerStatusCard.prototype, "lineSteps", 2);
 MowerStatusCard = __decorateClass([
   t3("mower-status-card")
 ], MowerStatusCard);
+var LEVEL_TONES = { red: "error", amber: "warning", blue: "info" };
 var NOTICE_ICONS = {
   error: "mdi:alert-circle-outline",
   positioning: "mdi:crosshairs-question",

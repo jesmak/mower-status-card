@@ -1,19 +1,15 @@
 /**
- * The card's visual editor: the mower, its name and picture, the blade limit, how the card rounds its height to the rows
- * of a sections view (its height mode is set in YAML only), how the notices show that there are more when they scroll,
- * and the companion entities the card found, each of which can be swapped or turned off. Only what differs from what was found is written.
+ * The card's visual editor: the layout, the mower, its name and picture, the blade limit, and the companion entities the
+ * card found, each of which can be swapped or turned off. Only what differs from what was found is written.
  */
 import { LitElement, css, html, nothing } from "lit";
 import type { CSSResultGroup, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
-import { DEFAULT_SCROLL_INDICATOR } from "./const";
-import { scrollIndicatorData, scrollIndicatorSchema, tidyScrollIndicator } from "./fade";
 import type { HomeAssistant } from "./hass";
-import { rowStepData, rowStepSchema, tidyRowStep } from "./rows";
 import { browserLanguage, translate } from "./localize/localize";
 import { SLOT_DOMAINS, detectSlots, platformOf, slotChanges } from "./slots";
-import { NONE, SLOTS } from "./types";
+import { LAYOUTS, NONE, SLOTS } from "./types";
 import type { MowerStatusCardConfig, Slot } from "./types";
 
 interface SchemaEntry {
@@ -21,47 +17,57 @@ interface SchemaEntry {
 }
 
 const DEFAULTS: Record<string, unknown> = {
+    layout: "full",
     show_image: true,
     show_cancel: true,
     image_variant: "default",
 };
 
+/** The picture is the full layout's only, so the other layouts leave its settings out. */
 function mainSchema(config: MowerStatusCardConfig, mammotion: boolean, text: (key: string) => string) {
+    const full = (config.layout ?? "full") === "full";
     return [
+        {
+            name: "layout",
+            required: true,
+            selector: { select: { mode: "dropdown", options: LAYOUTS.map((value) => ({ value, label: text(`editor.layout_${value}`) })) } },
+        },
         { name: "entity", required: true, selector: { entity: { domain: "lawn_mower" } } },
         { name: "name", selector: { text: {} } },
-        {
-            type: "expandable",
-            name: "",
-            flatten: true,
-            title: text("editor.picture"),
-            icon: "mdi:image-outline",
-            schema: [
-                { name: "show_image", selector: { boolean: {} } },
-                { name: "image", selector: { text: {} } },
-                ...(mammotion
-                    ? [
-                          {
-                              name: "image_variant",
-                              selector: {
-                                  select: {
-                                      mode: "dropdown",
-                                      options: [
-                                          { value: "default", label: text("editor.variant_default") },
-                                          { value: "white", label: text("editor.variant_white") },
-                                      ],
-                                  },
-                              },
-                          },
-                      ]
-                    : []),
-            ],
-        },
+        ...(full ? [pictureSchema(mammotion, text)] : []),
         { name: "show_cancel", selector: { boolean: {} } },
         { name: "blade_warning_hours", selector: { number: { min: 0, max: 5000, step: 1, mode: "box", unit_of_measurement: "h" } } },
-        ...rowStepSchema(config, text),
-        ...scrollIndicatorSchema(text),
     ];
+}
+
+function pictureSchema(mammotion: boolean, text: (key: string) => string) {
+    return {
+        type: "expandable",
+        name: "",
+        flatten: true,
+        title: text("editor.picture"),
+        icon: "mdi:image-outline",
+        schema: [
+            { name: "show_image", selector: { boolean: {} } },
+            { name: "image", selector: { text: {} } },
+            ...(mammotion
+                ? [
+                      {
+                          name: "image_variant",
+                          selector: {
+                              select: {
+                                  mode: "dropdown",
+                                  options: [
+                                      { value: "default", label: text("editor.variant_default") },
+                                      { value: "white", label: text("editor.variant_white") },
+                                  ],
+                              },
+                          },
+                      },
+                  ]
+                : []),
+        ],
+    };
 }
 
 const SLOTS_SCHEMA = SLOTS.map((slot) => ({ name: slot, selector: { entity: { domain: SLOT_DOMAINS[slot] } } }));
@@ -79,7 +85,7 @@ export class MowerStatusCardEditor extends LitElement {
         if (!this.hass) {
             return nothing;
         }
-        const data = scrollIndicatorData(rowStepData({ ...DEFAULTS, ...this.config }), DEFAULT_SCROLL_INDICATOR);
+        const data = { ...DEFAULTS, ...this.config };
         const mammotion = !!this.config.entity && platformOf(this.hass, this.config.entity) === "mammotion";
         return html`
             <ha-form
@@ -134,7 +140,7 @@ export class MowerStatusCardEditor extends LitElement {
     }
 
     private mainChanged(event: CustomEvent<{ value: MowerStatusCardConfig }>): void {
-        const config: MowerStatusCardConfig = tidyScrollIndicator(tidyRowStep(event.detail.value), DEFAULT_SCROLL_INDICATOR);
+        const config: MowerStatusCardConfig = { ...event.detail.value };
         // Another mower has entities, a model, a picture, a name and blades of its own, so what was set for the last one goes.
         if (config.entity !== this.config.entity) {
             delete config.entities;

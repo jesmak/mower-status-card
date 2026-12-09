@@ -1,32 +1,41 @@
 /*
- * Whether a part fits where it is, from widths measured on the page in the layout's pixels. A part goes to a line of its
- * own only when it doesn't fit beside the rest, never at a fixed width.
+ * Whether the problems fit in the room the card keeps for them, from widths measured on the page in the layout's pixels,
+ * and how many marks are drawn when they don't.
  */
 
-/** An icon button's width, and the gap between the buttons, as the card's styles give them. */
-const ICON_BUTTON_PX = 46;
-const BUTTON_GAP_PX = 8;
-
 /**
- * Room for a measure read in fractions of a pixel, so a text exactly as wide as its room still fits, and a width
+ * Room for a measure read in fractions of a pixel, so a part exactly as wide as its room still fits, and a width
  * unscaled with floating-point noise counts as the whole pixels it is. Smaller than the 1/64 px a browser lays out in.
  */
 const SLACK_PX = 0.01;
 
 /**
- * Whether the main button fits beside the icon buttons with its label whole on one line: `width` is the row's, `fixed`
- * the main button's padding and its icon with the gap after it, `label` the label's width.
+ * How many pills of these widths keep their words on a line of `room`, `gap` apart, and how many marks stand for the rest
+ * after them: every pill when they all fit, otherwise as many as fit with at least one mark after them, and the marks
+ * that fit in what they leave.
  */
-export function buttonsFit(width: number, fixed: number, label: number, iconButtons: number): boolean {
-    return fixed + label + iconButtons * (ICON_BUTTON_PX + BUTTON_GAP_PX) <= width + SLACK_PX;
+export function pillsAndMarks(
+    widths: number[],
+    room: number,
+    gap: number,
+    mark: number,
+    markGap: number,
+): { words: number; marks: number } {
+    let used = 0;
+    const ends = widths.map((width, index) => (used += width + (index ? gap : 0)));
+    if (!widths.length || ends.at(-1)! <= room + SLACK_PX) return { words: widths.length, marks: 0 };
+    for (let words = widths.length - 1; words > 0; words--) {
+        const left = room - ends[words - 1] - gap;
+        if (left + SLACK_PX >= mark) return { words, marks: marksThatFit(widths.length - words, left, mark, markGap) };
+    }
+    return { words: 0, marks: marksThatFit(widths.length, room, mark, markGap) };
 }
 
-/** Whether texts fit in the room beside a part with no word broken: each need is a text's longest word and where it starts. */
-export function besideFits(room: number, needs: number[]): boolean {
-    return needs.every((need) => need <= room + SLACK_PX);
-}
-
-/** Whether texts beside a part are no taller there than the part and the texts under it, as a fraction over isn't. */
-export function besideNoTaller(beside: number, stacked: number): boolean {
-    return beside <= stacked + SLACK_PX;
+/**
+ * How many marks of `mark` px are drawn in `room`: all of them when they fit, otherwise as many as fit, the last one
+ * standing for itself and the rest. Always at least one, as a problem is never left out of sight.
+ */
+export function marksThatFit(count: number, room: number, mark: number, gap: number): number {
+    if (!count) return 0;
+    return Math.min(count, Math.max(1, Math.floor((room + gap + SLACK_PX) / (mark + gap))));
 }
