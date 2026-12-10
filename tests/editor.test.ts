@@ -64,8 +64,10 @@ describe("the card's editor", () => {
     it("leaves the picture out of the form for a layout without one, and keeps what was set for it", async () => {
         const compact = { ...SET, layout: "compact" } as MowerStatusCardConfig;
         const saved = await save(compact, { ...compact, show_cancel: false });
-        const schema = (editor.shadowRoot!.querySelector("ha-form") as unknown as { schema: Array<{ name: string }> }).schema;
-        expect(schema[0].name).toBe("layout");
+        // The editor's own forms, not the companion entities' one inside their panel.
+        const forms = [...editor.shadowRoot!.children].filter((child) => child.tagName === "HA-FORM");
+        const schema = forms.flatMap((form) => (form as unknown as { schema: Array<{ name: string }> }).schema);
+        expect(schema.map((entry) => entry.name)).toEqual(["layout", "name", "entity", "blade_warning_hours", "show_cancel"]);
         expect(JSON.stringify(schema)).not.toContain("show_image");
         expect(saved).toMatchObject({ layout: "compact", image: "/local/mower.png", image_variant: "white", show_cancel: false });
     });

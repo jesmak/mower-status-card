@@ -1,11 +1,13 @@
 /**
- * The card's visual editor: the layout, the mower, its name and picture, the blade limit, and the companion entities the
- * card found, each of which can be swapped or turned off. Only what differs from what was found is written.
+ * The card's visual editor: the layout, the mower's name on the card, the mower, the companion entities the card found
+ * on it, each of which can be swapped or turned off, its picture, the blade limit and the cancel button. Only what differs
+ * from what was found is written.
  */
 import { LitElement, css, html, nothing } from "lit";
 import type { CSSResultGroup, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
+import { dropdown, editorHelperStyle, helperOf, layoutField } from "./editor-parts";
 import type { HomeAssistant } from "./hass";
 import { browserLanguage, translate } from "./localize/localize";
 import { SLOT_DOMAINS, detectSlots, platformOf, slotChanges } from "./slots";
@@ -24,19 +26,22 @@ const DEFAULTS: Record<string, unknown> = {
 };
 
 /** The picture is the full layout's only, so the other layouts leave its settings out. */
-function mainSchema(config: MowerStatusCardConfig, mammotion: boolean, text: (key: string) => string) {
+/** The layout, the name the card shows and the mower, before the companion entities found on it. */
+function sourceSchema(text: (key: string) => string) {
+    return [
+        layoutField(LAYOUTS, text),
+        { name: "name", selector: { text: {} } },
+        { name: "entity", required: true, selector: { entity: { domain: "lawn_mower" } } },
+    ];
+}
+
+/** After the companion entities: the picture, which is the full layout's only, the blade limit and the cancel button. */
+function restSchema(config: MowerStatusCardConfig, mammotion: boolean, text: (key: string) => string) {
     const full = (config.layout ?? "full") === "full";
     return [
-        {
-            name: "layout",
-            required: true,
-            selector: { select: { mode: "dropdown", options: LAYOUTS.map((value) => ({ value, label: text(`editor.layout_${value}`) })) } },
-        },
-        { name: "entity", required: true, selector: { entity: { domain: "lawn_mower" } } },
-        { name: "name", selector: { text: {} } },
         ...(full ? [pictureSchema(mammotion, text)] : []),
-        { name: "show_cancel", selector: { boolean: {} } },
         { name: "blade_warning_hours", selector: { number: { min: 0, max: 5000, step: 1, mode: "box", unit_of_measurement: "h" } } },
+        { name: "show_cancel", selector: { boolean: {} } },
     ];
 }
 
@@ -50,22 +55,7 @@ function pictureSchema(mammotion: boolean, text: (key: string) => string) {
         schema: [
             { name: "show_image", selector: { boolean: {} } },
             { name: "image", selector: { text: {} } },
-            ...(mammotion
-                ? [
-                      {
-                          name: "image_variant",
-                          selector: {
-                              select: {
-                                  mode: "dropdown",
-                                  options: [
-                                      { value: "default", label: text("editor.variant_default") },
-                                      { value: "white", label: text("editor.variant_white") },
-                                  ],
-                              },
-                          },
-                      },
-                  ]
-                : []),
+            ...(mammotion ? [dropdown("image_variant", ["default", "white"], text)] : []),
         ],
     };
 }
@@ -87,17 +77,18 @@ export class MowerStatusCardEditor extends LitElement {
         }
         const data = { ...DEFAULTS, ...this.config };
         const mammotion = !!this.config.entity && platformOf(this.hass, this.config.entity) === "mammotion";
-        return html`
-            <ha-form
+        const form = (schema: unknown[]) =>
+            html`<ha-form
                 .hass=${this.hass}
                 .data=${data}
-                .schema=${mainSchema(this.config, mammotion, (key) => this.text(key))}
+                .schema=${schema}
                 .computeLabel=${(entry: SchemaEntry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry: SchemaEntry) => this.helper(entry.name)}
                 @value-changed=${this.mainChanged}
-            ></ha-form>
-            ${this.config.entity ? this.slotsPanel() : nothing}
-        `;
+            ></ha-form>`;
+        // The companion entities belong to the mower, so they come right after it, between two forms.
+        return html`${form(sourceSchema((key) => this.text(key)))} ${this.config.entity ? this.slotsPanel() : nothing}
+        ${form(restSchema(this.config, mammotion, (key) => this.text(key)))}`;
     }
 
     /** Each slot shows what is used: the found entity, the one chosen instead, or nothing when it was turned off. */
@@ -110,7 +101,7 @@ export class MowerStatusCardEditor extends LitElement {
         return html`
             <ha-expansion-panel outlined .header=${this.text("editor.entities")} .leftChevron=${true}>
                 <ha-icon slot="leading-icon" icon="mdi:format-list-bulleted"></ha-icon>
-                <p class="helper">${this.text("editor.entities_helper")}</p>
+                <p class="editor-helper">${this.text("editor.entities_helper")}</p>
                 <ha-form
                     .hass=${this.hass}
                     .data=${chosen}
@@ -124,19 +115,15 @@ export class MowerStatusCardEditor extends LitElement {
     }
 
     static get styles(): CSSResultGroup {
-        return css`
-            ha-expansion-panel {
-                display: block;
-                margin-top: 24px;
-            }
-
-            .helper {
-                margin: 8px 0 16px;
-                font-size: 12px;
-                line-height: 1.4;
-                color: var(--secondary-text-color);
-            }
-        `;
+        return [
+            editorHelperStyle,
+            css`
+                ha-expansion-panel {
+                    display: block;
+                    margin: 24px 0;
+                }
+            `,
+        ];
     }
 
     private mainChanged(event: CustomEvent<{ value: MowerStatusCardConfig }>): void {
@@ -183,9 +170,7 @@ export class MowerStatusCardEditor extends LitElement {
     }
 
     private helper(name: string): string | undefined {
-        const key = `editor.${name}_helper`;
-        const helper = translate(this.language(), key);
-        return helper === key ? undefined : helper;
+        return helperOf((key) => this.text(key), name);
     }
 
     private language(): string {

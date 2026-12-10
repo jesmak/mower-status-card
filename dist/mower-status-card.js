@@ -614,6 +614,32 @@ var FEATURE_DOCK = 4;
 var FEATURE_STOP = 8;
 var MAMMOTION_ASSETS = "/hacsfiles/ha-mammotion-assets/dist/assets";
 
+// src/editor-parts.ts
+function helperOf(text, name) {
+  const key = `editor.${name}_helper`;
+  const helper = text(key);
+  return helper === key ? void 0 : helper;
+}
+function dropdown(name, values, text) {
+  return {
+    name,
+    required: true,
+    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } }
+  };
+}
+function layoutField(layouts, text) {
+  return dropdown("layout", layouts, text);
+}
+var editorHelperStyle = /* @__PURE__ */ (() => i`
+    .editor-helper {
+        margin: 8px 0 24px;
+        padding: 0 16px;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--secondary-text-color);
+    }
+`)();
+
 // src/localize/languages/en.json
 var en_default = {
   common: {
@@ -694,8 +720,8 @@ var en_default = {
     image_helper: "An address, such as /local/mower.png. Replaces the picture found.",
     image_variant: "Mammotion picture",
     image_variant_helper: "From ha-mammotion-assets, when it is installed",
-    variant_default: "Standard",
-    variant_white: "White model",
+    image_variant_default: "Standard",
+    image_variant_white: "White model",
     show_cancel: "Show the cancel or stop button",
     show_cancel_helper: "The mower's own cancel button, or Home Assistant's stop when it has none",
     blade_warning_hours: "Blade limit",
@@ -810,8 +836,8 @@ var fi_default = {
     image_helper: "Osoite, kuten /local/ruohonleikkuri.png. Korvaa l\xF6ydetyn kuvan.",
     image_variant: "Mammotionin kuva",
     image_variant_helper: "ha-mammotion-assets-paketista, kun se on asennettu",
-    variant_default: "Tavallinen",
-    variant_white: "Valkoinen malli",
+    image_variant_default: "Tavallinen",
+    image_variant_white: "Valkoinen malli",
     show_cancel: "N\xE4yt\xE4 peru- tai pys\xE4yt\xE4-painike",
     show_cancel_helper: "Ruohonleikkurin oma peru-painike, tai Home Assistantin pys\xE4ytys, jos sellaista ei ole",
     blade_warning_hours: "Terien vaihtoraja",
@@ -1066,19 +1092,19 @@ var DEFAULTS = {
   show_cancel: true,
   image_variant: "default"
 };
-function mainSchema(config, mammotion, text) {
+function sourceSchema(text) {
+  return [
+    layoutField(LAYOUTS, text),
+    { name: "name", selector: { text: {} } },
+    { name: "entity", required: true, selector: { entity: { domain: "lawn_mower" } } }
+  ];
+}
+function restSchema(config, mammotion, text) {
   const full = (config.layout ?? "full") === "full";
   return [
-    {
-      name: "layout",
-      required: true,
-      selector: { select: { mode: "dropdown", options: LAYOUTS.map((value) => ({ value, label: text(`editor.layout_${value}`) })) } }
-    },
-    { name: "entity", required: true, selector: { entity: { domain: "lawn_mower" } } },
-    { name: "name", selector: { text: {} } },
     ...full ? [pictureSchema(mammotion, text)] : [],
-    { name: "show_cancel", selector: { boolean: {} } },
-    { name: "blade_warning_hours", selector: { number: { min: 0, max: 5e3, step: 1, mode: "box", unit_of_measurement: "h" } } }
+    { name: "blade_warning_hours", selector: { number: { min: 0, max: 5e3, step: 1, mode: "box", unit_of_measurement: "h" } } },
+    { name: "show_cancel", selector: { boolean: {} } }
   ];
 }
 function pictureSchema(mammotion, text) {
@@ -1091,20 +1117,7 @@ function pictureSchema(mammotion, text) {
     schema: [
       { name: "show_image", selector: { boolean: {} } },
       { name: "image", selector: { text: {} } },
-      ...mammotion ? [
-        {
-          name: "image_variant",
-          selector: {
-            select: {
-              mode: "dropdown",
-              options: [
-                { value: "default", label: text("editor.variant_default") },
-                { value: "white", label: text("editor.variant_white") }
-              ]
-            }
-          }
-        }
-      ] : []
+      ...mammotion ? [dropdown("image_variant", ["default", "white"], text)] : []
     ]
   };
 }
@@ -1123,17 +1136,16 @@ var MowerStatusCardEditor = class extends i4 {
     }
     const data = { ...DEFAULTS, ...this.config };
     const mammotion = !!this.config.entity && platformOf(this.hass, this.config.entity) === "mammotion";
-    return b2`
-            <ha-form
+    const form = (schema) => b2`<ha-form
                 .hass=${this.hass}
                 .data=${data}
-                .schema=${mainSchema(this.config, mammotion, (key) => this.text(key))}
+                .schema=${schema}
                 .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry) => this.helper(entry.name)}
                 @value-changed=${this.mainChanged}
-            ></ha-form>
-            ${this.config.entity ? this.slotsPanel() : A}
-        `;
+            ></ha-form>`;
+    return b2`${form(sourceSchema((key) => this.text(key)))} ${this.config.entity ? this.slotsPanel() : A}
+        ${form(restSchema(this.config, mammotion, (key) => this.text(key)))}`;
   }
   /** Each slot shows what is used: the found entity, the one chosen instead, or nothing when it was turned off. */
   slotsPanel() {
@@ -1145,7 +1157,7 @@ var MowerStatusCardEditor = class extends i4 {
     return b2`
             <ha-expansion-panel outlined .header=${this.text("editor.entities")} .leftChevron=${true}>
                 <ha-icon slot="leading-icon" icon="mdi:format-list-bulleted"></ha-icon>
-                <p class="helper">${this.text("editor.entities_helper")}</p>
+                <p class="editor-helper">${this.text("editor.entities_helper")}</p>
                 <ha-form
                     .hass=${this.hass}
                     .data=${chosen}
@@ -1157,19 +1169,15 @@ var MowerStatusCardEditor = class extends i4 {
         `;
   }
   static get styles() {
-    return i`
-            ha-expansion-panel {
-                display: block;
-                margin-top: 24px;
-            }
-
-            .helper {
-                margin: 8px 0 16px;
-                font-size: 12px;
-                line-height: 1.4;
-                color: var(--secondary-text-color);
-            }
-        `;
+    return [
+      editorHelperStyle,
+      i`
+                ha-expansion-panel {
+                    display: block;
+                    margin: 24px 0;
+                }
+            `
+    ];
   }
   mainChanged(event) {
     const config = { ...event.detail.value };
@@ -1209,9 +1217,7 @@ var MowerStatusCardEditor = class extends i4 {
     return translate(this.language(), key);
   }
   helper(name) {
-    const key = `editor.${name}_helper`;
-    const helper = translate(this.language(), key);
-    return helper === key ? void 0 : helper;
+    return helperOf((key) => this.text(key), name);
   }
   language() {
     return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
