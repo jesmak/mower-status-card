@@ -259,7 +259,8 @@ export class MowerStatusCard extends LitElement {
 
     protected shouldUpdate(changed: PropertyValues): boolean {
         const previous = changed.get("hass") as HomeAssistant | undefined;
-        if (!this.config || !changed.has("hass") || !previous || changed.size > 1) {
+        // A card moved to another place starts following its size again at its next render.
+        if (!this.config || !this.observed || !changed.has("hass") || !previous || changed.size > 1) {
             return true;
         }
         // Home Assistant hands the card every state change in the house; only the mower's own entities matter, and the

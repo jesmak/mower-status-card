@@ -73,6 +73,28 @@ describe("mower-status-card", () => {
         document.body.innerHTML = "";
     });
 
+    it("follows its size again after a move that also hands it a new hass", async () => {
+        const observed: Element[] = [];
+        vi.stubGlobal(
+            "ResizeObserver",
+            class {
+                observe = (element: Element) => observed.push(element);
+                unobserve = () => undefined;
+                disconnect = () => observed.splice(0);
+            },
+        );
+        const element = await card(mockHass());
+        vi.unstubAllGlobals();
+        const shown = element.shadowRoot!.querySelector("ha-card");
+        expect(observed).toContain(shown);
+        element.remove();
+        expect(observed).toHaveLength(0);
+        document.body.append(element);
+        element.hass = { ...element.hass! };
+        await element.updateComplete;
+        expect(observed).toContain(shown);
+    });
+
     it("refuses a configuration without a lawn mower", () => {
         const element = document.createElement("mower-status-card");
         expect(() => element.setConfig({ type: "custom:mower-status-card", entity: "sensor.matti_battery" })).toThrow();

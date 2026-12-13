@@ -1820,7 +1820,7 @@ var MowerStatusCard = class extends i4 {
   }
   shouldUpdate(changed) {
     const previous = changed.get("hass");
-    if (!this.config || !changed.has("hass") || !previous || changed.size > 1) {
+    if (!this.config || !this.observed || !changed.has("hass") || !previous || changed.size > 1) {
       return true;
     }
     if (previous.entities !== this.hass?.entities || previous.devices !== this.hass?.devices || previous.locale !== this.hass?.locale || previous.config !== this.hass?.config || previous.language !== this.hass?.language || previous.localize !== this.hass?.localize || previous.formatEntityState !== this.hass?.formatEntityState) {
