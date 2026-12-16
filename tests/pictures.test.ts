@@ -166,14 +166,14 @@ describe("A picture of the mower's own", () => {
         corners = 255;
         const element = await card("Other-EXAMPLE1", { image: "/local/mower.png" });
         await load(element);
-        expect(picture(element).className).toBe("picture own");
+        expect(picture(element).className).toBe("picture own acts");
     });
 
     it("is shown without a frame when it is a photo with rounded corners, only partly see-through there", async () => {
         corners = 200;
         const element = await card("Other-EXAMPLE1", { image: "/local/mower.png" });
         await load(element);
-        expect(picture(element).className).toBe("picture own");
+        expect(picture(element).className).toBe("picture own acts");
     });
 
     it("is framed though its file name has a space and a letter the browser encodes", async () => {

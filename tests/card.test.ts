@@ -105,7 +105,8 @@ describe("mower-status-card", () => {
         const stub = (customElements.get("mower-status-card") as unknown as typeof MowerStatusCard).getStubConfig(state);
         expect(stub).toEqual({ entity: "" });
         const element = await card(state, stub as Partial<MowerStatusCardConfig>);
-        expect(root(element).querySelector(".message")?.textContent?.trim()).toBe(translate("fi", "common.no_mower"));
+        expect(text(root(element).querySelector(".look-message-words"))).toBe(translate("fi", "common.no_mower"));
+        expect(root(element).querySelector(".look-ids")).toBeNull();
     });
 
     it("names the options 1.x had that it no longer reads, until they are removed", () => {
@@ -126,15 +127,33 @@ describe("mower-status-card", () => {
         ).toThrow(translate(browserLanguage(), "common.invalid_layout"));
     });
 
-    it.each<[string, Partial<MowerStatusCardConfig>, number, number, string]>([
-        ["full", {}, 4, 9, "height: 248px"],
-        ["compact", { layout: "compact" }, 3, 9, "height: 184px"],
-        ["line", { layout: "line" }, 1, 6, "height: 56px"],
+    it.each([
+        ["icon_mode", "own"],
+        ["icon_color", "yes"],
+    ])("refuses a wrong value of %s", (option, value) => {
+        const element = document.createElement("mower-status-card");
+        const config = { type: "custom:mower-status-card", entity: "lawn_mower.matti", [option]: value };
+        expect(() => element.setConfig(config as unknown as MowerStatusCardConfig)).toThrow(
+            translate(browserLanguage(), `common.invalid_${option}`),
+        );
+    });
+
+    it.each<[string, Partial<MowerStatusCardConfig>, number, string]>([
+        ["full", {}, 4, "height: 248px"],
+        ["compact", { layout: "compact" }, 3, "height: 184px"],
+        ["line", { layout: "line" }, 1, "height: 56px"],
     ])(
         "takes the rows of its %s layout, which the layout tab can't change, and holds itself to them",
-        async (_name, config, rows, least, style) => {
+        async (_name, config, rows, style) => {
             const element = await card(mockHass(RAIN), config);
-            expect(element.getGridOptions()).toEqual({ columns: 12, min_columns: least, rows, min_rows: rows, max_rows: rows });
+            expect(element.getGridOptions()).toEqual({
+                columns: 12,
+                min_columns: 9,
+                max_columns: 12,
+                rows,
+                min_rows: rows,
+                max_rows: rows,
+            });
             expect(element.getCardSize()).toBe(rows);
             expect(root(element).querySelector("ha-card")!.getAttribute("style")).toBe(style);
         },
@@ -143,9 +162,23 @@ describe("mower-status-card", () => {
     it("keeps its rows for a missing mower", async () => {
         const element = await card(mockHass(), { entity: "lawn_mower.otto", layout: "compact" });
         expect(root(element).querySelector("ha-card")!.getAttribute("style")).toBe("height: 184px");
-        expect(text(root(element).querySelector(".message"))).toBe(
-            translate("fi", "common.no_entity").replace("{entity}", "lawn_mower.otto"),
-        );
+        expect(text(root(element).querySelector(".look-message-words"))).toBe(translate("fi", "common.no_entity"));
+        expect(text(root(element).querySelector(".look-ids"))).toBe("lawn_mower.otto");
+    });
+
+    it("heads a missing mower with the icon and the user's own name alone, and a line with neither", async () => {
+        const missing = async (config: Partial<MowerStatusCardConfig>) =>
+            root(await card(mockHass(), { entity: "lawn_mower.otto", ...config }));
+        const named = await missing({ name: "Otto", icon: "mdi:grass" });
+        expect(named.querySelector(".look-disc ha-icon")!.getAttribute("icon")).toBe("mdi:grass");
+        expect(text(named.querySelector(".look-title"))).toBe("Otto");
+        expect(named.querySelector(".state-pill")).toBeNull();
+        expect(text((await missing({ name: " " })).querySelector(".look-title"))).toBe("");
+        expect((await missing({ icon_mode: "custom" })).querySelector(".look-header")).toBeNull();
+        const line = await missing({ name: "Otto", icon: "mdi:grass", layout: "line" });
+        expect(line.querySelector(".look-disc")).toBeNull();
+        expect(line.querySelector("ha-card")!.textContent).not.toContain("Otto");
+        expect(text(line.querySelector(".look-message-words"))).toBe(translate("fi", "common.no_entity"));
     });
 
     it("leaves out a battery and a distance whose sensors have no value", async () => {
@@ -182,6 +215,29 @@ describe("mower-status-card", () => {
         await measure();
         expect(shownPills(element)).toHaveLength(3);
         expect(box.querySelector(".mark")).toBeNull();
+    });
+
+    it.each(["full", "compact", "line"] as const)("draws the %s layout no more once it is measured", async (layout) => {
+        const element = await card(mockHass(RAIN), { layout });
+        Object.defineProperty(root(element).querySelector("ha-card")!, "offsetWidth", { value: 500, configurable: true });
+        const frames = async (count: number) => {
+            for (let i = 0; i < count; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+        };
+        element.requestUpdate();
+        await frames(8);
+        const updates = vi.spyOn(element as unknown as { updated: () => void }, "updated");
+        await frames(8);
+        expect(updates).not.toHaveBeenCalled();
+    });
+
+    it("names the entities of its configuration that aren't there in a pill's popup, each once", async () => {
+        const entities = { rain: "binary_sensor.no_rain", blade_time: "sensor.no_blades", blade_limit: "sensor.no_blades" };
+        const element = await card(mockHass(), { entities: { ...entities, mileage: "none" } });
+        const [pill] = shownPills(element);
+        expect(text(pill)).toBe("2 entiteettiä ei löydy");
+        expect(tipOf(element, pill)).toBe("binary_sensor.no_rain sensor.no_blades");
+        const one = await card(mockHass(), { entities: { rain: "binary_sensor.no_rain" } });
+        expect(shownPills(one).map((shown) => text(shown))).toEqual(["Entiteettiä ei löydy"]);
     });
 
     it("says there are no problems where the pills would be", async () => {
@@ -571,12 +627,60 @@ describe("mower-status-card", () => {
     it("opens the mower from its name and its picture, and leaves the distance out while mowing", async () => {
         const element = await card(mockHass({ "lawn_mower.matti": { state: "mowing" } }), { show_image: true, image: "/local/mower.png" });
         const opened = vi.fn();
-        element.addEventListener("hass-more-info", (event) => opened((event as CustomEvent).detail));
+        element.addEventListener("hass-action", (event) => opened((event as CustomEvent).detail));
         root(element).querySelector<HTMLButtonElement>(".look-title")!.click();
         root(element).querySelector<HTMLButtonElement>(".picture")!.click();
-        expect(opened.mock.calls).toEqual([[{ entityId: "lawn_mower.matti" }], [{ entityId: "lawn_mower.matti" }]]);
+        // With no tap_action Home Assistant opens the entity's more-info.
+        const tap = { config: { entity: "lawn_mower.matti" }, action: "tap" };
+        expect(opened.mock.calls).toEqual([[tap], [tap]]);
         expect(text(root(element).querySelector(".look-title"))).toBe("Matti");
         expect(text(root(element).querySelector(".texts"))).not.toContain("yhteensä");
+    });
+
+    it("runs the card's own action for a hold on the name, and gives no button when none of them does anything", async () => {
+        const toggle = { action: "toggle" };
+        const element = await card(mockHass(), { hold_action: toggle, layout: "line" });
+        const acted = vi.fn();
+        vi.useFakeTimers({ now: NOW, toFake: ["Date", "setTimeout", "clearTimeout"] });
+        element.addEventListener("hass-action", (event) => acted((event as CustomEvent).detail));
+        const name = root(element).querySelector<HTMLButtonElement>("button.name")!;
+        name.dispatchEvent(new PointerEvent("pointerdown", { button: 0 }));
+        vi.advanceTimersByTime(600);
+        name.dispatchEvent(new PointerEvent("pointerup"));
+        name.click();
+        expect(acted.mock.calls).toEqual([[{ config: { entity: "lawn_mower.matti", hold_action: toggle }, action: "hold" }]]);
+        const still = await card(mockHass(), { tap_action: { action: "none" }, show_image: true, image: "/local/mower.png" });
+        expect(root(still).querySelector("button.name, button.picture")).toBeNull();
+        expect(text(root(still).querySelector(".name"))).toBe("Matti");
+    });
+
+    it("draws the mower's own icon, one of the user's, or none, in the state's colour unless told not to", async () => {
+        const state = mockHass({ "lawn_mower.matti": { state: "mowing" } });
+        const disc = async (config: Partial<MowerStatusCardConfig>) => root(await card(state, config)).querySelector(".look-disc");
+        for (const layout of ["full", "line"] as const) {
+            const own = await disc({ layout });
+            expect((own!.querySelector("ha-state-icon") as unknown as { stateObj: unknown }).stateObj).toBe(
+                state.states["lawn_mower.matti"],
+            );
+            expect(own!.classList.contains("success")).toBe(true);
+            const custom = await disc({ layout, icon: "mdi:grass", icon_color: false });
+            expect(custom!.querySelector("ha-icon")!.getAttribute("icon")).toBe("mdi:grass");
+            expect(custom!.classList.contains("success")).toBe(false);
+            expect(await disc({ layout, icon_mode: "custom" })).toBeNull();
+        }
+    });
+
+    it("shows the state in place of a name of only spaces", async () => {
+        const element = await card(mockHass({ "lawn_mower.matti": { state: "error" }, "binary_sensor.matti_charging": { state: "off" } }), {
+            name: " ",
+        });
+        expect(text(root(element).querySelector(".look-title"))).toBe("Virhe");
+        expect(root(element).querySelector(".state-pill")).toBeNull();
+    });
+
+    it("keeps the device's name in a line's tooltip when the name is only spaces", async () => {
+        const element = await card(mockHass({ "lawn_mower.matti": { state: "mowing" } }), { name: " ", layout: "line" });
+        expect(root(element).querySelector(".look-line-main")!.getAttribute("title")).toMatch(/^Matti: /);
     });
 
     it("uses the picture layout when given a picture of its own", async () => {

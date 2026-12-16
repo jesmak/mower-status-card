@@ -44,6 +44,11 @@ export interface HomeAssistant {
     formatEntityName?: (entity: HassEntity, parts: Array<{ type: "entity" | "device" | "area" | "floor" }>) => string;
 }
 
+export interface ActionConfig {
+    action: string;
+    [key: string]: unknown;
+}
+
 export interface LovelaceCardConfig {
     type: string;
     [key: string]: unknown;

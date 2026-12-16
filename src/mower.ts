@@ -129,6 +129,8 @@ export interface NoticeInput {
     stateError?: string;
     /** When the mower last started mowing, from its history. An error from before that is over. */
     lastStart?: number | null;
+    /** The entities the card's configuration names that aren't there. */
+    missing?: string[];
     /** The time of the error the user dismissed in this browser. It and any older error are over. */
     dismissed?: number | null;
 }
@@ -151,6 +153,7 @@ export function notices({
     format,
     stateError,
     lastStart,
+    missing = [],
     dismissed,
 }: NoticeInput): Notice[] {
     const found: Notice[] = [];
@@ -202,6 +205,10 @@ export function notices({
     const limit = ownLimit && ownLimit > 0 ? ownLimit : bladeWarningHours && bladeWarningHours > 0 ? bladeWarningHours * 60 : null;
     if (used !== null && limit !== null && used >= limit) {
         found.push({ id: "blade", level: "amber", values: { used: String(Math.floor(used / 60)), limit: String(Math.round(limit / 60)) } });
+    }
+
+    if (missing.length) {
+        found.push({ id: "missing", level: "amber", values: { count: String(missing.length), ids: missing.join("\n") } });
     }
 
     // A binary sensor is on in rain. A sensor of the integration's own, such as Sunseeker's, says "wet".

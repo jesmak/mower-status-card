@@ -603,6 +603,61 @@ function r5(r6) {
   return n4({ ...r6, state: true, attribute: false });
 }
 
+// src/actions.ts
+var HOLD_MS = 500;
+var DOUBLE_TAP_MS = 250;
+function hasAction(action) {
+  return action !== void 0 && action.action !== "none";
+}
+function hasGestures(config) {
+  return config.tap_action === void 0 || [config.tap_action, config.hold_action, config.double_tap_action].some(hasAction);
+}
+var GestureDetector = class {
+  constructor(config, fire) {
+    this.config = config;
+    this.fire = fire;
+    this.held = false;
+  }
+  pointerDown(event) {
+    this.held = false;
+    clearTimeout(this.holdTimer);
+    if (event.button === 0 && hasAction(this.config()?.hold_action)) {
+      this.holdTimer = setTimeout(() => {
+        this.held = true;
+        this.fire("hold");
+      }, HOLD_MS);
+    }
+  }
+  pointerUp() {
+    clearTimeout(this.holdTimer);
+  }
+  click() {
+    if (this.held) {
+      this.held = false;
+      return;
+    }
+    if (!hasAction(this.config()?.double_tap_action)) {
+      this.fire("tap");
+      return;
+    }
+    if (this.tapTimer !== void 0) {
+      clearTimeout(this.tapTimer);
+      this.tapTimer = void 0;
+      this.fire("double_tap");
+      return;
+    }
+    this.tapTimer = setTimeout(() => {
+      this.tapTimer = void 0;
+      this.fire("tap");
+    }, DOUBLE_TAP_MS);
+  }
+  dispose() {
+    clearTimeout(this.holdTimer);
+    clearTimeout(this.tapTimer);
+    this.tapTimer = void 0;
+  }
+};
+
 // src/const.ts
 var CARD_VERSION = "2.0.0";
 var ERROR_FRESH_MS = 24 * 36e5;
@@ -612,13 +667,14 @@ var FEATURE_START_MOWING = 1;
 var FEATURE_PAUSE = 2;
 var FEATURE_DOCK = 4;
 var FEATURE_STOP = 8;
+var DEFAULT_ICON = "mdi:robot-mower";
 var MAMMOTION_ASSETS = "/hacsfiles/ha-mammotion-assets/dist/assets";
 
 // src/editor-parts.ts
-function helperOf(text, name) {
+function helperOf(text, name, title = "") {
   const key = `editor.${name}_helper`;
   const helper = text(key);
-  return helper === key ? void 0 : helper;
+  return helper === key ? void 0 : helper.replace("{title}", () => title);
 }
 function dropdown(name, values, text) {
   return {
@@ -629,6 +685,18 @@ function dropdown(name, values, text) {
 }
 function layoutField(layouts, text) {
   return dropdown("layout", layouts, text);
+}
+function interactionsSection() {
+  return {
+    type: "expandable",
+    name: "interactions",
+    flatten: true,
+    schema: [
+      { name: "tap_action", selector: { ui_action: { default_action: "more-info" } } },
+      { name: "hold_action", selector: { ui_action: { default_action: "none" } } },
+      { name: "double_tap_action", selector: { ui_action: { default_action: "none" } } }
+    ]
+  };
 }
 var editorHelperStyle = /* @__PURE__ */ (() => i`
     .editor-helper {
@@ -648,8 +716,10 @@ var en_default = {
     invalid_configuration: "Invalid configuration. Choose a lawn mower.",
     removed_options: "These options are no longer used, {options}. Remove them.",
     invalid_layout: "Invalid layout. It must be full, compact or line.",
-    no_entity: "Entity {entity} not found",
-    no_mower: "No lawn mower yet. Choose one in the card's settings.",
+    invalid_icon_mode: "Invalid icon_mode. It must be auto or custom.",
+    invalid_icon_color: "Invalid icon_color. It must be true or false.",
+    no_entity: "Lawn mower not found",
+    no_mower: "Select a lawn mower in the card's settings",
     unavailable: "Unavailable",
     charging: "charging",
     battery: "battery",
@@ -699,6 +769,8 @@ var en_default = {
     positioning_satellites: "{count} satellites in view.",
     blade: "Blades {used} / {limit} h",
     blade_text: "The blades have been in use for {used} hours, and the limit for changing them is {limit} hours.",
+    missing_one: "Entity not found",
+    missing_other: "{count} entities not found",
     rain: "Rain",
     rain_text: "The rain sensor detects rain.",
     update: "Update",
@@ -712,7 +784,13 @@ var en_default = {
     layout_line: "Line",
     entity: "Lawn mower",
     name: "Name",
-    name_helper: "Replaces the device's name",
+    name_helper: "Left empty, the name shown is the device's name. If a space is set as its content, the name is hidden. In place of a hidden name, the mower's state is shown.",
+    icon_mode: "Icon",
+    icon_mode_auto: "Automatic",
+    icon_mode_custom: "Custom",
+    icon: "Custom icon",
+    icon_helper: "Left empty, no icon is shown",
+    icon_color: "Colour the icon by state",
     picture: "Picture",
     show_image: "Show a picture",
     show_image_helper: "A picture of the mower, when one is given or found. Without one the card shows a gauge.",
@@ -727,7 +805,11 @@ var en_default = {
     blade_warning_hours: "Blade limit",
     blade_warning_hours_helper: "In hours, when the mower reports none of its own",
     entities: "Entities",
-    entities_helper: "The card tries to find these on the mower's device automatically. Pick another entity or empty the field if the choice is wrong."
+    entities_helper: "The card tries to find these on the mower's device automatically. Pick another entity or empty the field if the choice is wrong.",
+    interactions: "Interactions",
+    tap_action: "Tap",
+    hold_action: "Hold",
+    double_tap_action: "Double tap"
   },
   slot: {
     battery: "Battery",
@@ -764,8 +846,10 @@ var fi_default = {
     invalid_configuration: "Virheellinen konfiguraatio. Valitse ruohonleikkuri.",
     removed_options: "N\xE4m\xE4 asetukset eiv\xE4t ole en\xE4\xE4 k\xE4yt\xF6ss\xE4, {options}. Poista ne.",
     invalid_layout: "Virheellinen layout. Sen on oltava full, compact tai line.",
-    no_entity: "Entiteetti\xE4 {entity} ei l\xF6ydy",
-    no_mower: "Ei viel\xE4 ruohonleikkuria. Valitse leikkuri kortin asetuksista.",
+    invalid_icon_mode: "Virheellinen icon_mode. Sen on oltava auto tai custom.",
+    invalid_icon_color: "Virheellinen icon_color. Sen on oltava true tai false.",
+    no_entity: "Ruohonleikkuria ei l\xF6ydy",
+    no_mower: "Valitse ruohonleikkuri kortin asetuksista",
     unavailable: "Ei saatavilla",
     charging: "lataa",
     battery: "akku",
@@ -815,6 +899,8 @@ var fi_default = {
     positioning_satellites: "Satelliitteja n\xE4kyy {count}.",
     blade: "Ter\xE4t {used} / {limit} h",
     blade_text: "Ter\xE4t ovat olleet k\xE4yt\xF6ss\xE4 {used} tuntia, ja vaihtoraja on {limit} tuntia.",
+    missing_one: "Entiteetti\xE4 ei l\xF6ydy",
+    missing_other: "{count} entiteetti\xE4 ei l\xF6ydy",
     rain: "Sataa",
     rain_text: "Sadeanturi havaitsee sadetta.",
     update: "P\xE4ivitys",
@@ -828,7 +914,13 @@ var fi_default = {
     layout_line: "Rivi",
     entity: "Ruohonleikkuri",
     name: "Nimi",
-    name_helper: "Korvaa laitteen nimen",
+    name_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 nimen\xE4 n\xE4ytet\xE4\xE4n laitteen nimi. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, nimi piilotetaan. Piilotetun nimen paikalla n\xE4ytet\xE4\xE4n ruohonleikkurin tila.",
+    icon_mode: "Kuvake",
+    icon_mode_auto: "Automaattinen",
+    icon_mode_custom: "Oma",
+    icon: "Oma kuvake",
+    icon_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 kuvaketta ei n\xE4ytet\xE4",
+    icon_color: "V\xE4rit\xE4 kuvake tilan mukaan",
     picture: "Kuva",
     show_image: "N\xE4yt\xE4 kuva",
     show_image_helper: "Kuva ruohonleikkurista, kun sellainen on annettu tai l\xF6ytyy. Ilman kuvaa kortti n\xE4ytt\xE4\xE4 mittarin.",
@@ -843,7 +935,11 @@ var fi_default = {
     blade_warning_hours: "Terien vaihtoraja",
     blade_warning_hours_helper: "Tunteina, jos ruohonleikkuri ei kerro omaansa",
     entities: "Entiteetit",
-    entities_helper: "Kortti yritt\xE4\xE4 l\xF6yt\xE4\xE4 n\xE4m\xE4 ruohonleikkurin laitteelta automaattisesti. Vaihda entiteetti toiseen tai tyhjenn\xE4 kentt\xE4, mik\xE4li valinta on v\xE4\xE4r\xE4."
+    entities_helper: "Kortti yritt\xE4\xE4 l\xF6yt\xE4\xE4 n\xE4m\xE4 ruohonleikkurin laitteelta automaattisesti. Vaihda entiteetti toiseen tai tyhjenn\xE4 kentt\xE4, mik\xE4li valinta on v\xE4\xE4r\xE4.",
+    interactions: "Toiminnot",
+    tap_action: "Napautus",
+    hold_action: "Pitk\xE4 painallus",
+    double_tap_action: "Kaksoisnapautus"
   },
   slot: {
     battery: "Akku",
@@ -935,6 +1031,10 @@ var LAYOUTS = ["full", "compact", "line"];
 var REMOVED_OPTIONS = ["height_mode", "height", "max_height", "row_step", "scroll_indicator"];
 function removedOptions(config) {
   return REMOVED_OPTIONS.filter((name) => name in config);
+}
+var ICON_MODES = ["auto", "custom"];
+function iconModeOf(config) {
+  return config.icon_mode ?? (config.icon ? "custom" : "auto");
 }
 
 // src/slots.ts
@@ -1070,6 +1170,10 @@ function resolveSlots(hass, config) {
   }
   return slots;
 }
+function missingEntities(hass, config) {
+  const named = SLOTS.map((slot) => config.entities?.[slot]).filter((id) => !!id && id !== NONE);
+  return [...new Set(named)].filter((id) => !hass.states[id]);
+}
 function slotChanges(found, chosen, previous = {}) {
   const changes = {};
   for (const slot of SLOTS) {
@@ -1088,14 +1192,19 @@ function slotChanges(found, chosen, previous = {}) {
 // src/editor.ts
 var DEFAULTS = {
   layout: "full",
+  icon_color: true,
   show_image: true,
   show_cancel: true,
   image_variant: "default"
 };
-function sourceSchema(text) {
+function sourceSchema(config, text) {
+  const custom = iconModeOf(config) === "custom";
   return [
     layoutField(LAYOUTS, text),
-    { name: "name", selector: { text: {} } },
+    ...config.layout === "line" ? [] : [{ name: "name", selector: { text: {} } }],
+    dropdown("icon_mode", ICON_MODES, text),
+    ...custom ? [{ name: "icon", selector: { icon: {} } }] : [],
+    ...custom && !config.icon ? [] : [{ name: "icon_color", selector: { boolean: {} } }],
     { name: "entity", required: true, selector: { entity: { domain: "lawn_mower" } } }
   ];
 }
@@ -1104,7 +1213,8 @@ function restSchema(config, mammotion, text) {
   return [
     ...full ? [pictureSchema(mammotion, text)] : [],
     { name: "blade_warning_hours", selector: { number: { min: 0, max: 5e3, step: 1, mode: "box", unit_of_measurement: "h" } } },
-    { name: "show_cancel", selector: { boolean: {} } }
+    { name: "show_cancel", selector: { boolean: {} } },
+    interactionsSection()
   ];
 }
 function pictureSchema(mammotion, text) {
@@ -1134,7 +1244,7 @@ var MowerStatusCardEditor = class extends i4 {
     if (!this.hass) {
       return A;
     }
-    const data = { ...DEFAULTS, ...this.config };
+    const data = { ...DEFAULTS, ...this.config, icon_mode: iconModeOf(this.config) };
     const mammotion = !!this.config.entity && platformOf(this.hass, this.config.entity) === "mammotion";
     const form = (schema) => b2`<ha-form
                 .hass=${this.hass}
@@ -1144,7 +1254,7 @@ var MowerStatusCardEditor = class extends i4 {
                 .computeHelper=${(entry) => this.helper(entry.name)}
                 @value-changed=${this.mainChanged}
             ></ha-form>`;
-    return b2`${form(sourceSchema((key) => this.text(key)))} ${this.config.entity ? this.slotsPanel() : A}
+    return b2`${form(sourceSchema(this.config, (key) => this.text(key)))} ${this.config.entity ? this.slotsPanel() : A}
         ${form(restSchema(this.config, mammotion, (key) => this.text(key)))}`;
   }
   /** Each slot shows what is used: the found entity, the one chosen instead, or nothing when it was turned off. */
@@ -1188,7 +1298,11 @@ var MowerStatusCardEditor = class extends i4 {
       delete config.name;
       delete config.blade_warning_hours;
     }
-    for (const key of ["name", "image", "blade_warning_hours"]) {
+    if (config.icon_mode === ICON_MODES[0]) {
+      delete config.icon_mode;
+      delete config.icon;
+    }
+    for (const key of ["name", "icon", "image", "blade_warning_hours"]) {
       if (config[key] === "" || config[key] === void 0 || config[key] === null || config[key] === 0) {
         delete config[key];
       }
@@ -1319,9 +1433,11 @@ var lookLine = /* @__PURE__ */ (() => i`
     }
 
     /* A line inside a card of 56 px, rather than the card itself, has what the card's border leaves, or it runs past the
-       card's inside and its content sits below the middle. */
+       card's inside and its content sits below the middle. A panel view and some themes set the border's width to a 0
+       without a unit, which makes the sum invalid, so the least height fills the card where a line has no disc. */
     .look-line.look-line-inset {
         height: calc(56px - 2 * var(--ha-card-border-width, 1px));
+        min-height: min(56px, 100%);
     }
 
     .look-line-main {
@@ -1454,6 +1570,205 @@ function measureLine(root, drawn) {
   const rest = empty(long) || !cut(long) ? "words" : !empty(short) && !cut(short) ? "icons" : "none";
   return { rest, label };
 }
+var PROBLEM_ICONS = {
+  /** Nothing has been chosen in the card's settings yet. */
+  setup: "mdi:cog-outline",
+  /** What is chosen doesn't exist, or the card can't draw it. */
+  missing: "mdi:help-circle-outline",
+  /** It exists, but has no data right now. */
+  unavailable: "mdi:cloud-off-outline"
+};
+var IDS_GAP_PX = 6;
+var IDS_EDGE_PX = 8;
+var lookMessage = /* @__PURE__ */ (() => i`
+    .look-message {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+    }
+
+    .look-message > ha-icon {
+        flex: none;
+        display: flex;
+    }
+
+    .look-message-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .look-header + .look-message:not(.look-middle) {
+        margin-top: 8px;
+    }
+
+    .look-message.look-middle {
+        flex: 1 1 auto;
+        box-sizing: border-box;
+        justify-content: center;
+        text-align: center;
+    }
+
+    .look-message.look-middle:not(.look-beside) {
+        flex-direction: column;
+        gap: 6px;
+        --mdc-icon-size: 24px;
+    }
+
+    .look-plot > .look-message.look-middle {
+        position: absolute;
+        inset: 0;
+        padding: 0 12px;
+    }
+
+    /* Beside its icon the text has one line, and the button after it stays whole. */
+    .look-message.look-beside .look-message-text {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .look-message.look-beside .look-message-words {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A 24 px target that leaves the line 18 px high. */
+    .look-ids-button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        margin: -3px 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        vertical-align: middle;
+        line-height: 0;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-ids-button ha-icon {
+        display: flex;
+    }
+
+    .look-ids-button.look-pinned {
+        background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+    }
+
+    .look-ids-button:focus-visible {
+        outline: 2px solid var(--primary-color);
+    }
+
+    @media (hover: hover) {
+        .look-ids-button:hover {
+            background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+        }
+    }
+
+    /* The tooltip's box, in the top layer, where no card clips it. */
+    .look-ids {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        text-align: start;
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+`)();
+var shownIds;
+function hideIds() {
+  shownIds?.togglePopover(false);
+}
+function showIds(button) {
+  const popup = button.nextElementSibling;
+  popup.togglePopover(true);
+  const at = button.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = popup;
+  const left = Math.min(at.left + at.width / 2 - width / 2, window.innerWidth - width - IDS_EDGE_PX);
+  const above = at.top - IDS_GAP_PX - height;
+  popup.style.left = `${Math.max(left, IDS_EDGE_PX)}px`;
+  popup.style.top = `${above >= IDS_EDGE_PX ? above : at.bottom + IDS_GAP_PX}px`;
+  shownIds = popup;
+  window.addEventListener("scroll", hideIds, true);
+}
+function enterIds(event) {
+  const button = event.currentTarget;
+  button.popoverTargetElement = button.nextElementSibling;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) showIds(button);
+}
+function leaveIds(event) {
+  const button = event.currentTarget;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) {
+    button.nextElementSibling.togglePopover(false);
+  }
+}
+function pinIds(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  if (button.classList.toggle("look-pinned")) showIds(button);
+  else button.nextElementSibling.togglePopover(false);
+}
+function closingIds(event) {
+  if (event.newState !== "closed") return;
+  const popup = event.currentTarget;
+  popup.previousElementSibling?.classList.remove("look-pinned");
+  if (shownIds === popup) {
+    shownIds = void 0;
+    window.removeEventListener("scroll", hideIds, true);
+  }
+}
+function idsInfo(ids) {
+  return b2`<button
+            class="look-ids-button"
+            type="button"
+            aria-label=${ids.join(", ")}
+            @pointerenter=${enterIds}
+            @pointerleave=${leaveIds}
+            @click=${pinIds}
+        >
+            <ha-icon icon="mdi:information-outline"></ha-icon>
+        </button>
+        <div class="look-ids" popover="auto" @beforetoggle=${closingIds} @click=${(event) => event.stopPropagation()}>
+            ${ids.map((id) => b2`<div>${id}</div>`)}
+        </div>`;
+}
+function message(classes, icon, text, ids) {
+  return b2`<div class="look-message ${classes}">
+        <ha-icon icon=${icon}></ha-icon>
+        <div class="look-message-text">
+            <span class="look-message-words" title=${classes.includes("look-beside") ? text : A}>${text}</span>
+            ${ids.length ? idsInfo(ids) : A}
+        </div>
+    </div>`;
+}
+function problem(kind, text, { ids = [], beside = false } = {}) {
+  return message(beside ? "look-middle look-beside" : "look-middle", PROBLEM_ICONS[kind], text, ids);
+}
 
 // src/mower.ts
 var TASK_STATES = /* @__PURE__ */ new Set(["mowing", "paused", "returning", "error"]);
@@ -1553,6 +1868,7 @@ function notices({
   format,
   stateError,
   lastStart,
+  missing = [],
   dismissed
 }) {
   const found = [];
@@ -1588,6 +1904,9 @@ function notices({
   const limit = ownLimit && ownLimit > 0 ? ownLimit : bladeWarningHours && bladeWarningHours > 0 ? bladeWarningHours * 60 : null;
   if (used !== null && limit !== null && used >= limit) {
     found.push({ id: "blade", level: "amber", values: { used: String(Math.floor(used / 60)), limit: String(Math.round(limit / 60)) } });
+  }
+  if (missing.length) {
+    found.push({ id: "missing", level: "amber", values: { count: String(missing.length), ids: missing.join("\n") } });
   }
   if (states.rain?.state === "on" || states.rain?.state === "wet") {
     found.push({ id: "rain", level: "blue", values: {} });
@@ -1649,7 +1968,7 @@ function withUnit(text) {
   return text.replace(/(\d) (?=\S)/g, "$1\xA0");
 }
 var ROWS = { full: 4, compact: 3, line: 1 };
-var MIN_COLUMNS = { full: 9, compact: 9, line: 6 };
+var MIN_COLUMNS = 9;
 var ROW_PX = 56;
 var ROW_GAP_PX = 8;
 function heightOf(rows) {
@@ -1688,7 +2007,13 @@ var MowerStatusCard = class extends i4 {
     this.activity = "";
     this.notices = [];
     this.tipPinned = false;
+    /** A tap, a hold or a double tap on the mower's name or picture. */
+    this.gestures = new GestureDetector(
+      () => this.config,
+      (gesture) => this.act(gesture)
+    );
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
+    this.released = () => this.gestures.pointerUp();
     this.onTipOver = (event) => {
       if (event.pointerType === "touch" || this.tipPinned) return;
       const target = event.target.closest("[data-tip]");
@@ -1793,6 +2118,12 @@ var MowerStatusCard = class extends i4 {
     if (config.layout != null && !LAYOUTS.includes(config.layout)) {
       throw new Error(translate(language, "common.invalid_layout"));
     }
+    if (config.icon_mode != null && !ICON_MODES.includes(config.icon_mode)) {
+      throw new Error(translate(language, "common.invalid_icon_mode"));
+    }
+    if (config.icon_color != null && typeof config.icon_color !== "boolean") {
+      throw new Error(translate(language, "common.invalid_icon_color"));
+    }
     this.config = { ...config };
   }
   getCardSize() {
@@ -1802,7 +2133,7 @@ var MowerStatusCard = class extends i4 {
   getGridOptions() {
     const kind = this.kind();
     const rows = ROWS[kind];
-    return { columns: 12, min_columns: MIN_COLUMNS[kind], rows, min_rows: rows, max_rows: rows };
+    return { columns: 12, min_columns: MIN_COLUMNS, max_columns: 12, rows, min_rows: rows, max_rows: rows };
   }
   /** "Yesterday" and a day-old error age on their own, so the card redraws itself while it is on the page. */
   connectedCallback() {
@@ -1815,6 +2146,7 @@ var MowerStatusCard = class extends i4 {
     clearInterval(this.ticker);
     this.resizes?.disconnect();
     this.observed = void 0;
+    this.gestures.dispose();
     this.hideTip();
     cancelAnimationFrame(this.frame ?? 0);
   }
@@ -1852,6 +2184,7 @@ var MowerStatusCard = class extends i4 {
       bladeWarningHours: this.config.blade_warning_hours,
       format: (entity) => this.hass.formatEntityState(entity),
       lastStart: this.lastStart,
+      missing: missingEntities(this.hass, this.config),
       // Another card of the same mower on the page may have dismissed a newer error since.
       dismissed: Math.max(storedDismissal(this.config.entity) ?? 0, this.dismissals.get(this.config.entity) ?? 0) || null
     });
@@ -1903,7 +2236,8 @@ var MowerStatusCard = class extends i4 {
     }
     const kind = this.kind();
     if (kind === "full") {
-      this.pillFit = this.measurePills(card);
+      const fit = this.measurePills(card);
+      if (fit.words !== this.pillFit.words || fit.marks !== this.pillFit.marks) this.pillFit = fit;
     } else if (kind === "compact") {
       const status = `${card.offsetWidth} ${card.querySelector(".status-text")?.textContent ?? ""}`;
       if (status !== this.marksFor && this.marksKept !== Infinity) {
@@ -1987,12 +2321,7 @@ var MowerStatusCard = class extends i4 {
       focusin: this.onTipFocus,
       focusout: this.onTipBlur
     };
-    if (!mower) {
-      const message = this.config.entity ? this.text("common.no_entity", { entity: this.config.entity }) : this.text("common.no_mower");
-      return b2`<ha-card class="message-card ${this.narrow ? "narrow" : ""}" style="height: ${heightOf(ROWS[kind])}px">
-                <div class="message" title=${message}>${message}</div>
-            </ha-card>`;
-    }
+    if (!mower) return this.noMower(kind);
     const classes = [
       kind,
       this.narrow ? "narrow" : "",
@@ -2015,14 +2344,60 @@ var MowerStatusCard = class extends i4 {
             </ha-card>
         `;
   }
-  /** The disc in the mower's state colour, its name, and its state as a pill. */
+  /** The card without a mower to show: none chosen yet, or the one chosen is missing. It keeps the layout's rows. */
+  noMower(kind) {
+    const { entity, name } = this.config;
+    const beside = kind === "line";
+    const trouble = entity ? problem("missing", this.text("common.no_entity"), { ids: [entity], beside }) : problem("setup", this.text("common.no_mower"), { beside });
+    const style = `height: ${heightOf(ROWS[kind])}px`;
+    if (beside) return b2`<ha-card class="line look-line" style=${style}>${trouble}</ha-card>`;
+    const title = name?.trim() ?? "";
+    const disc = this.disc();
+    return b2`<ha-card class=${this.narrow ? "narrow" : ""} style=${style}>
+            ${title || disc !== A ? b2`<div class="look-header">
+                          ${disc}
+                          <div class="look-title" title=${title || A}>${title}</div>
+                      </div>` : A}
+            ${trouble}
+        </ha-card>`;
+  }
+  /** The mower's icon, or the user's own, in the state's colour unless the user has turned it off. */
+  disc(mower) {
+    const { icon, icon_color: color } = this.config;
+    const custom = iconModeOf(this.config) === "custom";
+    if (custom && !icon) return A;
+    const picture = custom || !mower ? b2`<ha-icon icon=${custom ? icon : DEFAULT_ICON}></ha-icon>` : b2`<ha-state-icon .hass=${this.hass} .stateObj=${mower}></ha-state-icon>`;
+    return b2`<span class="look-disc ${color === false ? "" : this.stateTone()}">${picture}</span>`;
+  }
+  /** The disc, the mower's name, and its state as a pill. With the name hidden, the state is in its place. */
   header(mower) {
-    const tone = this.stateTone();
+    const state = this.stateText(mower);
+    const nameless = !!this.config.name && !this.config.name.trim();
+    const title = nameless ? state : this.name();
     return b2`<div class="look-header">
-            <span class="look-disc ${tone}"><ha-icon icon="mdi:robot-mower"></ha-icon></span>
-            <button class="look-title name" title=${this.name()} @click=${() => this.moreInfo(this.config.entity)}>${this.name()}</button>
-            <span class="state-pill ${tone}">${this.stateText(mower)}</span>
+            ${this.disc(mower)} ${this.opener("look-title name", title, b2`${title}`)}
+            ${nameless ? A : b2`<span class="state-pill ${this.stateTone()}">${state}</span>`}
         </div>`;
+  }
+  /** A part that stands for the mower and takes the card's actions, or only shows itself when none of them does anything. */
+  opener(classes, label, content) {
+    if (!hasGestures(this.config)) return b2`<div class=${classes} title=${label || A}>${content}</div>`;
+    return b2`<button
+            class="${classes} acts"
+            title=${label || A}
+            @pointerdown=${(event) => this.gestures.pointerDown(event)}
+            @pointerup=${this.released}
+            @pointercancel=${this.released}
+            @pointerleave=${this.released}
+            @click=${() => this.gestures.click()}
+        >
+            ${content}
+        </button>`;
+  }
+  act(action) {
+    const { entity, tap_action, hold_action, double_tap_action } = this.config;
+    const config = { entity, tap_action, hold_action, double_tap_action };
+    this.dispatchEvent(new CustomEvent("hass-action", { detail: { config, action }, bubbles: true, composed: true }));
   }
   /** Mowing in the success colour and an error in the error colour, anything else neutral. */
   stateTone() {
@@ -2090,10 +2465,7 @@ var MowerStatusCard = class extends i4 {
       }
     ] : [];
     return b2`
-            <span class="look-disc ${this.stateTone()}"><ha-icon icon="mdi:robot-mower"></ha-icon></span>
-            <button class="look-line-main name" title=${`${this.name()}: ${main}`} @click=${() => this.moreInfo(this.config.entity)}>
-                ${main}
-            </button>
+            ${this.disc(mower)} ${this.opener("look-line-main name", `${this.name()}: ${main}`, b2`${main}`)}
             ${lineRest(parts, this.lineFit)} ${this.marks(this.lineSteps ? 1 : LINE_MARKS)} ${this.buttons(mower, true)}
         `;
   }
@@ -2111,7 +2483,7 @@ var MowerStatusCard = class extends i4 {
             <div class="top">
                 <div class="ring" style="--value: ${ring?.value ?? 0}; --ring-color: ${ring?.color ?? "var(--primary-color)"}">
                     <div>
-                        ${ring ? b2`<b>${this.percent(ring.value)}</b><span>${ring.label}</span>` : b2`<ha-icon icon="mdi:robot-mower"></ha-icon>`}
+                        ${ring ? b2`<b>${this.percent(ring.value)}</b><span>${ring.label}</span>` : b2`<ha-icon icon=${DEFAULT_ICON}></ha-icon>`}
                     </div>
                 </div>
                 <div class="texts">${this.lines(progress !== null)}</div>
@@ -2172,9 +2544,11 @@ var MowerStatusCard = class extends i4 {
     const mileage = this.hasValue("mileage") && this.activity !== "mowing" ? this.text("common.mileage", { value: this.format("mileage") }) : null;
     return b2`
             <div class="top">
-                <button class="picture ${this.pictureClass()}" @click=${() => this.moreInfo(this.config.entity)}>
-                    <img src=${this.picture} alt=${this.name()} @load=${this.pictureLoaded} @error=${this.pictureFailed} />
-                </button>
+                ${this.opener(
+      `picture ${this.pictureClass()}`,
+      "",
+      b2`<img src=${this.picture} alt=${this.name()} @load=${this.pictureLoaded} @error=${this.pictureFailed} />`
+    )}
                 <div class="texts">
                     ${first ? this.line(battery ? this.batteryIcon() : "mdi:timer-sand", first) : A}
                     ${progress !== null ? this.bar(progress) : A} ${below ? this.line("mdi:progress-check", below, true) : A}
@@ -2292,7 +2666,8 @@ var MowerStatusCard = class extends i4 {
     this.hideTip();
   }
   noticeLabel(notice) {
-    return this.text(`notice.${notice.id}`, notice.values);
+    const form = notice.id === "missing" ? notice.values.count === "1" ? "_one" : "_other" : "";
+    return this.text(`notice.${notice.id}${form}`, notice.values);
   }
   noticeText(notice) {
     const values = notice.values;
@@ -2317,6 +2692,8 @@ var MowerStatusCard = class extends i4 {
           values.vision ? this.text("notice.positioning_vision") : "",
           values.satellites ? this.text("notice.positioning_satellites", { count: values.satellites }) : ""
         ].filter(Boolean).join(" ");
+      case "missing":
+        return values.ids;
       default:
         return this.text(`notice.${notice.id}_text`, values);
     }
@@ -2626,7 +3003,7 @@ var MowerStatusCard = class extends i4 {
   name() {
     const device = this.device();
     const state = this.hass?.states[this.config.entity];
-    return this.config?.name || device?.name_by_user || device?.name || state && this.hass?.formatEntityName?.(state, [{ type: "device" }, { type: "entity" }]) || String(state?.attributes.friendly_name ?? this.config.entity);
+    return this.config?.name?.trim() || device?.name_by_user || device?.name || state && this.hass?.formatEntityName?.(state, [{ type: "device" }, { type: "entity" }]) || String(state?.attributes.friendly_name ?? this.config.entity);
   }
   device() {
     const deviceId = this.hass?.entities?.[this.config.entity]?.device_id;
@@ -2645,9 +3022,6 @@ var MowerStatusCard = class extends i4 {
       Object.keys(this.slots).map((slot) => [slot, this.slotState(slot)]).filter(([, entity]) => !!entity)
     );
   }
-  moreInfo(entityId) {
-    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
-  }
   timeZone() {
     return this.hass?.locale?.time_zone === "server" ? this.hass.config?.time_zone : void 0;
   }
@@ -2662,6 +3036,7 @@ var MowerStatusCard = class extends i4 {
     return [
       lookHeader,
       lookLine,
+      lookMessage,
       i`
                 /*
                  * A column of the card's height, its rows', with a gap between each two parts. What the rows leave over
@@ -2734,14 +3109,8 @@ var MowerStatusCard = class extends i4 {
                     display: flex;
                 }
 
-                .message {
-                    min-width: 0;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                    font-size: 13px;
-                    line-height: 20px;
-                    color: var(--secondary-text-color);
+                .look-disc ha-state-icon {
+                    display: flex;
                 }
 
                 .look-disc.success,
@@ -2767,6 +3136,16 @@ var MowerStatusCard = class extends i4 {
 
                 .unavailable .look-disc {
                     opacity: 0.5;
+                }
+
+                /* A hold on a touch screen would otherwise select the text, or open the browser's menu for the picture. */
+                .acts {
+                    user-select: none;
+                    -webkit-touch-callout: none;
+                }
+
+                .acts img {
+                    pointer-events: none;
                 }
 
                 /* The name opens the mower, and is underlined on hover as a text button is. */
@@ -2812,9 +3191,18 @@ var MowerStatusCard = class extends i4 {
                     width: var(--size);
                     height: var(--size);
                     flex: none;
-                    border-radius: 50%;
+                    position: relative;
                     display: grid;
                     place-items: center;
+                }
+
+                /* Cut open in the middle rather than covered, as a theme's card background may be see-through. */
+                .ring::before {
+                    content: "";
+                    position: absolute;
+                    inset: 0;
+                    border-radius: 50%;
+                    mask: radial-gradient(closest-side, transparent calc(100% - 7.5px), #000 calc(100% - 6.5px));
                     background: conic-gradient(
                         var(--ring-color) calc(var(--value) * 1%),
                         color-mix(in srgb, var(--secondary-text-color) 14%, transparent) 0
@@ -2824,8 +3212,6 @@ var MowerStatusCard = class extends i4 {
                 .ring > div {
                     width: calc(var(--size) - 14px);
                     height: calc(var(--size) - 14px);
-                    border-radius: 50%;
-                    background: var(--ha-card-background, var(--card-background-color, #fff));
                     display: grid;
                     place-content: center;
                     justify-items: center;
@@ -3151,7 +3537,7 @@ var MowerStatusCard = class extends i4 {
 
                 /* Where the card is too narrow for the main button's words beside its icon, the icon goes first. A card of 260 px. */
                 @container (max-width: 234px) {
-                    .main ha-icon {
+                    .buttons .main ha-icon {
                         display: none;
                     }
                 }
@@ -3236,11 +3622,11 @@ var MowerStatusCard = class extends i4 {
                 }
 
                 @media (hover: hover) {
-                    .name:hover {
+                    .name.acts:hover {
                         text-decoration: underline;
                     }
 
-                    .picture::after {
+                    .picture.acts::after {
                         content: "";
                         position: absolute;
                         inset: 0;
@@ -3248,7 +3634,7 @@ var MowerStatusCard = class extends i4 {
                         pointer-events: none;
                     }
 
-                    .picture:hover::after {
+                    .picture.acts:hover::after {
                         background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
                     }
 
@@ -3327,6 +3713,7 @@ var NOTICE_ICONS = {
   error: "mdi:alert-circle-outline",
   positioning: "mdi:crosshairs-question",
   blade: "mdi:saw-blade",
+  missing: "mdi:help-circle-outline",
   rain: "mdi:weather-pouring",
   update: "mdi:update"
 };

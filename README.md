@@ -49,18 +49,24 @@ works alongside a map of the mower, such as [ha-map-card](https://github.com/nat
 
 Every option can be set in the card's visual editor.
 
-| Name                  | Type    | Description                                                                                                   | Default   |
-| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------- | --------- |
-| `type`                | string  | `custom:mower-status-card`                                                                                    | required  |
-| `entity`              | string  | The mower's `lawn_mower` entity                                                                               | required  |
-| `layout`              | string  | `full` with the ring or the picture, `compact` without them, or `line`, a single row. See [Layouts](#layouts) | `full`    |
-| `name`                | string  | Replaces the device's name                                                                                    |           |
-| `show_image`          | boolean | Show a picture of the mower when one is given or found, in the full layout. Without one the card shows a ring | `true`    |
-| `image`               | string  | A picture of your own, such as `/local/mower.png`. Replaces the one found                                     |           |
-| `image_variant`       | string  | For a Mammotion mower, `white` for the white model's picture where there is one                               | `default` |
-| `show_cancel`         | boolean | Show the cancel button, or Home Assistant's stop for a mower that has none                                    | `true`    |
-| `blade_warning_hours` | number  | The blades' limit in hours, for a mower that reports none of its own                                          |           |
-| `entities`            | map     | The mower's other entities, only where they differ from what the card finds. See below                        |           |
+| Name                  | Type    | Description                                                                                                                     | Default                                   |
+| --------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `type`                | string  | `custom:mower-status-card`                                                                                                      | required                                  |
+| `entity`              | string  | The mower's `lawn_mower` entity                                                                                                 | required                                  |
+| `layout`              | string  | `full` with the ring or the picture, `compact` without them, or `line`, a single row. See [Layouts](#layouts)                   | `full`                                    |
+| `name`                | string  | Replaces the device's name. A name of a space hides it and puts the mower's state in its place                                  |                                           |
+| `icon_mode`           | string  | `auto` is the mower entity's own icon. `custom` is `icon`, and no icon without one                                              | `custom` with an `icon`, otherwise `auto` |
+| `icon`                | string  | An icon of your own, such as `mdi:grass`, with `icon_mode: custom`                                                              |                                           |
+| `icon_color`          | boolean | Whether the icon is green while mowing and red in an error                                                                      | `true`                                    |
+| `show_image`          | boolean | Show a picture of the mower when one is given or found, in the full layout. Without one the card shows a ring                   | `true`                                    |
+| `image`               | string  | A picture of your own, such as `/local/mower.png`. Replaces the one found                                                       |                                           |
+| `image_variant`       | string  | For a Mammotion mower, `white` for the white model's picture where there is one                                                 | `default`                                 |
+| `show_cancel`         | boolean | Show the cancel button, or Home Assistant's stop for a mower that has none                                                      | `true`                                    |
+| `blade_warning_hours` | number  | The blades' limit in hours, for a mower that reports none of its own                                                            |                                           |
+| `entities`            | map     | The mower's other entities, only where they differ from what the card finds. See below                                          |                                           |
+| `tap_action`          | action  | What a tap on the mower's name or picture does, as a [Home Assistant action](https://www.home-assistant.io/dashboards/actions/) | `action: more-info`                       |
+| `hold_action`         | action  | What a hold on them does                                                                                                        | `action: none`                            |
+| `double_tap_action`   | action  | What a double tap on them does                                                                                                  | `action: none`                            |
 
 Each key of `entities` is one of the slots below, and its value an entity id, or `none` to leave the slot out. A slot
 left out of `entities` uses what the card found.
@@ -130,6 +136,7 @@ so.
   than Fix, or its visual positioning weak, with the satellites in view. A binary sensor in either slot is weak when on.
 - **Blades:** once their running time reaches the limit set on the mower, or `blade_warning_hours` when the mower has
   none.
+- **Entity not found**, when an entity set under `entities` isn't in Home Assistant. Its popup has the entity IDs.
 - **Rain**, while the rain sensor is on, or says "wet".
 - **Update**, while a firmware update is available.
 
@@ -151,7 +158,7 @@ photo with the lawn in it, is shown as it is, with rounded corners.
 <img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/picture-dark.png#gh-dark-mode-only" width="510" alt="A mowing mower with its photo in place of the ring, the battery and the time left beside it, a bar with the task 46% done and the time elapsed, and a large pause button beside cancel and dock">
 </p>
 
-Clicking the mower's name or picture opens its entity.
+Clicking the mower's name or picture opens its entity, or does what `tap_action` says.
 
 ## Layouts
 
@@ -171,15 +178,15 @@ Clicking the mower's name or picture opens its entity.
 <img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/line-dark.png#gh-dark-mode-only" width="510" alt="The line layout, the state Mowing and 46% beside the disc, the battery, rain and update icons, and pause, cancel and dock as icon buttons">
 </p>
 
-Clicking the mower's name, or the state on a line, opens its entity.
+Clicking the mower's name, or the state on a line, opens its entity, or does what `tap_action` says.
 
 ## Sizes
 
 The card is as tall as its layout and nothing else, so it doesn't jump when the mower's state changes or a problem
 comes. In a sections view `full` is 4 rows, `compact` 3 and `line` 1, which the layout tab can't change. Every text is
-one line, cut short with an ellipsis when it is longer. The card takes a whole section by default. `full` and `compact`
-can be made as narrow as three quarters of one, and `line` half. Under 400 px the ring and the picture get smaller, and
-on a very narrow card the large button leaves out its icon.
+one line, cut short with an ellipsis when it is longer. The card takes a whole section by default, which is also its
+greatest width, and can be made as narrow as three quarters of one. Under 400 px the ring and the picture get smaller,
+and on a very narrow card the large button leaves out its icon.
 
 <p>
 <img src="https://raw.githubusercontent.com/jesmak/mower-status-card/main/docs/images/narrow-light.png#gh-light-mode-only" width="330" alt="A card 320 pixels wide, the ring smaller beside the texts, and the large button beside cancel and dock">
@@ -227,8 +234,9 @@ until they are removed. They have nothing in their place, as the card's height n
 that needs to be lower than the full layout's 4 rows can use `layout: compact` or `layout: line`.
 
 Everything else carries over. The problems are now pills whose text opens in a popup, rather than chips with a box of
-text under them, and a new problem no longer opens its text by itself. The mower's name is at the top of every layout,
-beside its state.
+text under them, and a new problem no longer opens its text by itself. The mower's name is at the top of the `full` and
+`compact` layouts, beside its state, with the mower's icon before it. Set `icon_mode: custom` without an `icon` for no
+icon.
 
 ## Data
 
@@ -274,6 +282,7 @@ the file the Marketplace installs and is committed to the repository.
 | `src/editor.ts`            | The visual editor                                                             |
 | `src/slots.ts`             | Finding the mower's other entities, and the integrations' presets             |
 | `src/mower.ts`             | What the states mean, such as the large button, the problems and the pictures |
+| `src/actions.ts`           | Telling a tap, a hold and a double tap apart                                  |
 | `src/fit.ts`               | How many problems fit in words, and how many icons stand for the rest         |
 | `src/look.ts`              | The parts the cards share, such as the header and the line                    |
 | `src/localize/languages/`  | The card's texts, one JSON file per language                                  |

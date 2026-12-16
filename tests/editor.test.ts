@@ -67,8 +67,34 @@ describe("the card's editor", () => {
         // The editor's own forms, not the companion entities' one inside their panel.
         const forms = [...editor.shadowRoot!.children].filter((child) => child.tagName === "HA-FORM");
         const schema = forms.flatMap((form) => (form as unknown as { schema: Array<{ name: string }> }).schema);
-        expect(schema.map((entry) => entry.name)).toEqual(["layout", "name", "entity", "blade_warning_hours", "show_cancel"]);
+        expect(schema.map((entry) => entry.name)).toEqual([
+            "layout",
+            "name",
+            "icon_mode",
+            "icon_color",
+            "entity",
+            "blade_warning_hours",
+            "show_cancel",
+            "interactions",
+        ]);
         expect(JSON.stringify(schema)).not.toContain("show_image");
         expect(saved).toMatchObject({ layout: "compact", image: "/local/mower.png", image_variant: "white", show_cancel: false });
+    });
+
+    it("offers the icon for a custom one only, its colour while there is an icon, and the name where it is shown", async () => {
+        const fields = async (config: Partial<MowerStatusCardConfig>) => {
+            await save({ ...SET, ...config }, SET);
+            const form = editor.shadowRoot!.querySelector("ha-form") as unknown as { schema: Array<{ name: string }> };
+            return form.schema.map((entry) => entry.name).slice(1, -1);
+        };
+        expect(await fields({})).toEqual(["name", "icon_mode", "icon_color"]);
+        expect(await fields({ icon_mode: "custom" })).toEqual(["name", "icon_mode", "icon"]);
+        expect(await fields({ icon: "mdi:grass", layout: "line" })).toEqual(["icon_mode", "icon", "icon_color"]);
+    });
+
+    it("drops a custom icon once the mower's own is chosen, and keeps a custom mode with no icon", async () => {
+        const custom = { ...SET, icon_mode: "custom", icon: "mdi:grass" } as MowerStatusCardConfig;
+        expect(await save(custom, { ...custom, icon_mode: "auto", icon_color: true })).toEqual(SET);
+        expect(await save(custom, { ...custom, icon: "", icon_color: true })).toEqual({ ...SET, icon_mode: "custom" });
     });
 });

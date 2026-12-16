@@ -1,17 +1,17 @@
 /**
- * The card's visual editor: the layout, the mower's name on the card, the mower, the companion entities the card found
- * on it, each of which can be swapped or turned off, its picture, the blade limit and the cancel button. Only what differs
- * from what was found is written.
+ * The card's visual editor: the layout, the mower's name on the card, the icon, the mower, the companion entities the card
+ * found on it, each of which can be swapped or turned off, its picture, the blade limit, the cancel button and the
+ * actions. Only what differs from what was found is written.
  */
 import { LitElement, css, html, nothing } from "lit";
 import type { CSSResultGroup, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
-import { dropdown, editorHelperStyle, helperOf, layoutField } from "./editor-parts";
+import { dropdown, editorHelperStyle, helperOf, interactionsSection, layoutField } from "./editor-parts";
 import type { HomeAssistant } from "./hass";
 import { browserLanguage, translate } from "./localize/localize";
 import { SLOT_DOMAINS, detectSlots, platformOf, slotChanges } from "./slots";
-import { LAYOUTS, NONE, SLOTS } from "./types";
+import { ICON_MODES, LAYOUTS, NONE, SLOTS, iconModeOf } from "./types";
 import type { MowerStatusCardConfig, Slot } from "./types";
 
 interface SchemaEntry {
@@ -20,28 +20,36 @@ interface SchemaEntry {
 
 const DEFAULTS: Record<string, unknown> = {
     layout: "full",
+    icon_color: true,
     show_image: true,
     show_cancel: true,
     image_variant: "default",
 };
 
-/** The picture is the full layout's only, so the other layouts leave its settings out. */
-/** The layout, the name the card shows and the mower, before the companion entities found on it. */
-function sourceSchema(text: (key: string) => string) {
+/**
+ * The layout, the name on a layout that shows it, the icon, whose colour is asked only while there is one, and the mower,
+ * before the companion entities found on it.
+ */
+function sourceSchema(config: MowerStatusCardConfig, text: (key: string) => string) {
+    const custom = iconModeOf(config) === "custom";
     return [
         layoutField(LAYOUTS, text),
-        { name: "name", selector: { text: {} } },
+        ...(config.layout === "line" ? [] : [{ name: "name", selector: { text: {} } }]),
+        dropdown("icon_mode", ICON_MODES, text),
+        ...(custom ? [{ name: "icon", selector: { icon: {} } }] : []),
+        ...(custom && !config.icon ? [] : [{ name: "icon_color", selector: { boolean: {} } }]),
         { name: "entity", required: true, selector: { entity: { domain: "lawn_mower" } } },
     ];
 }
 
-/** After the companion entities: the picture, which is the full layout's only, the blade limit and the cancel button. */
+/** After the companion entities: the picture, which is the full layout's only, the blade limit, the cancel button and the actions. */
 function restSchema(config: MowerStatusCardConfig, mammotion: boolean, text: (key: string) => string) {
     const full = (config.layout ?? "full") === "full";
     return [
         ...(full ? [pictureSchema(mammotion, text)] : []),
         { name: "blade_warning_hours", selector: { number: { min: 0, max: 5000, step: 1, mode: "box", unit_of_measurement: "h" } } },
         { name: "show_cancel", selector: { boolean: {} } },
+        interactionsSection(),
     ];
 }
 
@@ -75,7 +83,7 @@ export class MowerStatusCardEditor extends LitElement {
         if (!this.hass) {
             return nothing;
         }
-        const data = { ...DEFAULTS, ...this.config };
+        const data = { ...DEFAULTS, ...this.config, icon_mode: iconModeOf(this.config) };
         const mammotion = !!this.config.entity && platformOf(this.hass, this.config.entity) === "mammotion";
         const form = (schema: unknown[]) =>
             html`<ha-form
@@ -87,7 +95,7 @@ export class MowerStatusCardEditor extends LitElement {
                 @value-changed=${this.mainChanged}
             ></ha-form>`;
         // The companion entities belong to the mower, so they come right after it, between two forms.
-        return html`${form(sourceSchema((key) => this.text(key)))} ${this.config.entity ? this.slotsPanel() : nothing}
+        return html`${form(sourceSchema(this.config, (key) => this.text(key)))} ${this.config.entity ? this.slotsPanel() : nothing}
         ${form(restSchema(this.config, mammotion, (key) => this.text(key)))}`;
     }
 
@@ -136,7 +144,12 @@ export class MowerStatusCardEditor extends LitElement {
             delete config.name;
             delete config.blade_warning_hours;
         }
-        for (const key of ["name", "image", "blade_warning_hours"] as const) {
+        // The mower's own icon needs no icon, and an icon kept in the YAML would turn the mode back.
+        if (config.icon_mode === ICON_MODES[0]) {
+            delete config.icon_mode;
+            delete config.icon;
+        }
+        for (const key of ["name", "icon", "image", "blade_warning_hours"] as const) {
             if (config[key] === "" || config[key] === undefined || config[key] === null || config[key] === 0) {
                 delete config[key];
             }

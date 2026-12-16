@@ -11,8 +11,11 @@ import { LitElement, css, html, nothing, render } from "lit";
 import type { CSSResultGroup, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
+import { GestureDetector, hasGestures } from "./actions";
+import type { Gesture } from "./actions";
 import {
     CARD_VERSION,
+    DEFAULT_ICON,
     FEATURE_DOCK,
     FEATURE_PAUSE,
     FEATURE_START_MOWING,
@@ -25,13 +28,13 @@ import "./editor";
 import { marksThatFit, pillsAndMarks } from "./fit";
 import type { HassEntity, HomeAssistant } from "./hass";
 import { browserLanguage, translate, translateOwn } from "./localize/localize";
-import { lineRest, lookHeader, lookLine, measureLine } from "./look";
+import { lineRest, lookHeader, lookLine, lookMessage, measureLine, problem } from "./look";
 import type { LineFit, LinePart } from "./look";
 import { hasTask, lastMowingEnd, lastMowingStart, mainAction, mammotionPictures, minutesOf, notices, numberOf } from "./mower";
 import type { MainAction } from "./mower";
-import { activityOf, domain, platformOf, presetOf, resolveSlots } from "./slots";
+import { activityOf, domain, missingEntities, platformOf, presetOf, resolveSlots } from "./slots";
 import type { Preset } from "./slots";
-import { LAYOUTS, removedOptions } from "./types";
+import { ICON_MODES, LAYOUTS, iconModeOf, removedOptions } from "./types";
 import type { Layout, MowerStatusCardConfig, Notice, Slot } from "./types";
 
 console.info(
@@ -108,8 +111,11 @@ function withUnit(text: string): string {
 /** The rows each layout takes in a sections view, from the narrowest width it is made for to the widest. */
 const ROWS: Record<Layout, number> = { full: 4, compact: 3, line: 1 };
 
-/** Each layout's least width in a sections view's columns: the full and compact ones need room for their buttons. */
-const MIN_COLUMNS: Record<Layout, number> = { full: 9, compact: 9, line: 6 };
+/**
+ * Every layout's least width in a sections view's columns. The full and compact ones need the room for their buttons, and on
+ * a narrower line a mower with a problem has none left for its state.
+ */
+const MIN_COLUMNS = 9;
 
 /** A sections view's row and the gap between two, in pixels. */
 const ROW_PX = 56;
@@ -201,6 +207,11 @@ export class MowerStatusCard extends LitElement {
     /** What the popup is open for, and whether a click pinned it, so leaving with the pointer doesn't close it. */
     private tipFor?: Tipped;
     private tipPinned = false;
+    /** A tap, a hold or a double tap on the mower's name or picture. */
+    private readonly gestures = new GestureDetector(
+        () => this.config,
+        (gesture) => this.act(gesture),
+    );
     private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measureSoon());
     /** The ha-card the observer follows. The host is inline, so its own box never changes size for an observer. */
     private observed?: Element;
@@ -227,6 +238,12 @@ export class MowerStatusCard extends LitElement {
         if (config.layout != null && !LAYOUTS.includes(config.layout)) {
             throw new Error(translate(language, "common.invalid_layout"));
         }
+        if (config.icon_mode != null && !ICON_MODES.includes(config.icon_mode)) {
+            throw new Error(translate(language, "common.invalid_icon_mode"));
+        }
+        if (config.icon_color != null && typeof config.icon_color !== "boolean") {
+            throw new Error(translate(language, "common.invalid_icon_color"));
+        }
         this.config = { ...config };
     }
 
@@ -238,7 +255,7 @@ export class MowerStatusCard extends LitElement {
     public getGridOptions(): Record<string, number> {
         const kind = this.kind();
         const rows = ROWS[kind];
-        return { columns: 12, min_columns: MIN_COLUMNS[kind], rows, min_rows: rows, max_rows: rows };
+        return { columns: 12, min_columns: MIN_COLUMNS, max_columns: 12, rows, min_rows: rows, max_rows: rows };
     }
 
     /** "Yesterday" and a day-old error age on their own, so the card redraws itself while it is on the page. */
@@ -253,6 +270,7 @@ export class MowerStatusCard extends LitElement {
         clearInterval(this.ticker);
         this.resizes?.disconnect();
         this.observed = undefined;
+        this.gestures.dispose();
         this.hideTip();
         cancelAnimationFrame(this.frame ?? 0);
     }
@@ -305,6 +323,7 @@ export class MowerStatusCard extends LitElement {
             bladeWarningHours: this.config.blade_warning_hours,
             format: (entity) => this.hass!.formatEntityState(entity),
             lastStart: this.lastStart,
+            missing: missingEntities(this.hass, this.config),
             // Another card of the same mower on the page may have dismissed a newer error since.
             dismissed: Math.max(storedDismissal(this.config.entity) ?? 0, this.dismissals.get(this.config.entity) ?? 0) || null,
         });
@@ -363,7 +382,9 @@ export class MowerStatusCard extends LitElement {
         }
         const kind = this.kind();
         if (kind === "full") {
-            this.pillFit = this.measurePills(card);
+            // The same fit in a new object would draw the card again, and measure it again, on every frame.
+            const fit = this.measurePills(card);
+            if (fit.words !== this.pillFit.words || fit.marks !== this.pillFit.marks) this.pillFit = fit;
         } else if (kind === "compact") {
             // Kept marks squeeze the text, so a wider card or a shorter text is measured again from all of them.
             const status = `${card.offsetWidth} ${card.querySelector(".status-text")?.textContent ?? ""}`;
@@ -453,14 +474,7 @@ export class MowerStatusCard extends LitElement {
             focusin: this.onTipFocus,
             focusout: this.onTipBlur,
         };
-        if (!mower) {
-            const message = this.config.entity
-                ? this.text("common.no_entity", { entity: this.config.entity })
-                : this.text("common.no_mower");
-            return html`<ha-card class="message-card ${this.narrow ? "narrow" : ""}" style="height: ${heightOf(ROWS[kind])}px">
-                <div class="message" title=${message}>${message}</div>
-            </ha-card>`;
-        }
+        if (!mower) return this.noMower(kind);
         const classes = [
             kind,
             this.narrow ? "narrow" : "",
@@ -484,14 +498,75 @@ export class MowerStatusCard extends LitElement {
         `;
     }
 
-    /** The disc in the mower's state colour, its name, and its state as a pill. */
+    /** The card without a mower to show: none chosen yet, or the one chosen is missing. It keeps the layout's rows. */
+    private noMower(kind: Layout): TemplateResult {
+        const { entity, name } = this.config!;
+        const beside = kind === "line";
+        const trouble = entity
+            ? problem("missing", this.text("common.no_entity"), { ids: [entity], beside })
+            : problem("setup", this.text("common.no_mower"), { beside });
+        const style = `height: ${heightOf(ROWS[kind])}px`;
+        if (beside) return html`<ha-card class="line look-line" style=${style}>${trouble}</ha-card>`;
+        const title = name?.trim() ?? "";
+        const disc = this.disc();
+        return html`<ha-card class=${this.narrow ? "narrow" : ""} style=${style}>
+            ${
+                title || disc !== nothing
+                    ? html`<div class="look-header">
+                          ${disc}
+                          <div class="look-title" title=${title || nothing}>${title}</div>
+                      </div>`
+                    : nothing
+            }
+            ${trouble}
+        </ha-card>`;
+    }
+
+    /** The mower's icon, or the user's own, in the state's colour unless the user has turned it off. */
+    private disc(mower?: HassEntity): TemplateResult | typeof nothing {
+        const { icon, icon_color: color } = this.config!;
+        const custom = iconModeOf(this.config!) === "custom";
+        if (custom && !icon) return nothing;
+        const picture =
+            custom || !mower
+                ? html`<ha-icon icon=${custom ? icon! : DEFAULT_ICON}></ha-icon>`
+                : html`<ha-state-icon .hass=${this.hass} .stateObj=${mower}></ha-state-icon>`;
+        return html`<span class="look-disc ${color === false ? "" : this.stateTone()}">${picture}</span>`;
+    }
+
+    /** The disc, the mower's name, and its state as a pill. With the name hidden, the state is in its place. */
     private header(mower: HassEntity): TemplateResult {
-        const tone = this.stateTone();
+        const state = this.stateText(mower);
+        const nameless = !!this.config!.name && !this.config!.name.trim();
+        const title = nameless ? state : this.name();
         return html`<div class="look-header">
-            <span class="look-disc ${tone}"><ha-icon icon="mdi:robot-mower"></ha-icon></span>
-            <button class="look-title name" title=${this.name()} @click=${() => this.moreInfo(this.config!.entity)}>${this.name()}</button>
-            <span class="state-pill ${tone}">${this.stateText(mower)}</span>
+            ${this.disc(mower)} ${this.opener("look-title name", title, html`${title}`)}
+            ${nameless ? nothing : html`<span class="state-pill ${this.stateTone()}">${state}</span>`}
         </div>`;
+    }
+
+    /** A part that stands for the mower and takes the card's actions, or only shows itself when none of them does anything. */
+    private opener(classes: string, label: string, content: TemplateResult): TemplateResult {
+        if (!hasGestures(this.config!)) return html`<div class=${classes} title=${label || nothing}>${content}</div>`;
+        return html`<button
+            class="${classes} acts"
+            title=${label || nothing}
+            @pointerdown=${(event: PointerEvent) => this.gestures.pointerDown(event)}
+            @pointerup=${this.released}
+            @pointercancel=${this.released}
+            @pointerleave=${this.released}
+            @click=${() => this.gestures.click()}
+        >
+            ${content}
+        </button>`;
+    }
+
+    private readonly released = (): void => this.gestures.pointerUp();
+
+    private act(action: Gesture): void {
+        const { entity, tap_action, hold_action, double_tap_action } = this.config!;
+        const config = { entity, tap_action, hold_action, double_tap_action };
+        this.dispatchEvent(new CustomEvent("hass-action", { detail: { config, action }, bubbles: true, composed: true }));
     }
 
     /** Mowing in the success colour and an error in the error colour, anything else neutral. */
@@ -566,10 +641,7 @@ export class MowerStatusCard extends LitElement {
               ]
             : [];
         return html`
-            <span class="look-disc ${this.stateTone()}"><ha-icon icon="mdi:robot-mower"></ha-icon></span>
-            <button class="look-line-main name" title=${`${this.name()}: ${main}`} @click=${() => this.moreInfo(this.config!.entity)}>
-                ${main}
-            </button>
+            ${this.disc(mower)} ${this.opener("look-line-main name", `${this.name()}: ${main}`, html`${main}`)}
             ${lineRest(parts, this.lineFit)} ${this.marks(this.lineSteps ? 1 : LINE_MARKS)} ${this.buttons(mower, true)}
         `;
     }
@@ -596,7 +668,7 @@ export class MowerStatusCard extends LitElement {
                         ${
                             ring
                                 ? html`<b>${this.percent(ring.value)}</b><span>${ring.label}</span>`
-                                : html`<ha-icon icon="mdi:robot-mower"></ha-icon>`
+                                : html`<ha-icon icon=${DEFAULT_ICON}></ha-icon>`
                         }
                     </div>
                 </div>
@@ -670,9 +742,11 @@ export class MowerStatusCard extends LitElement {
             this.hasValue("mileage") && this.activity !== "mowing" ? this.text("common.mileage", { value: this.format("mileage") }) : null;
         return html`
             <div class="top">
-                <button class="picture ${this.pictureClass()}" @click=${() => this.moreInfo(this.config!.entity)}>
-                    <img src=${this.picture!} alt=${this.name()} @load=${this.pictureLoaded} @error=${this.pictureFailed} />
-                </button>
+                ${this.opener(
+                    `picture ${this.pictureClass()}`,
+                    "",
+                    html`<img src=${this.picture!} alt=${this.name()} @load=${this.pictureLoaded} @error=${this.pictureFailed} />`,
+                )}
                 <div class="texts">
                     ${first ? this.line(battery ? this.batteryIcon() : "mdi:timer-sand", first) : nothing}
                     ${progress !== null ? this.bar(progress) : nothing} ${below ? this.line("mdi:progress-check", below, true) : nothing}
@@ -871,7 +945,8 @@ export class MowerStatusCard extends LitElement {
     }
 
     private noticeLabel(notice: Notice): string {
-        return this.text(`notice.${notice.id}`, notice.values);
+        const form = notice.id === "missing" ? (notice.values.count === "1" ? "_one" : "_other") : "";
+        return this.text(`notice.${notice.id}${form}`, notice.values);
     }
 
     private noticeText(notice: Notice): string {
@@ -899,6 +974,8 @@ export class MowerStatusCard extends LitElement {
                 ]
                     .filter(Boolean)
                     .join(" ");
+            case "missing":
+                return values.ids;
             default:
                 return this.text(`notice.${notice.id}_text`, values);
         }
@@ -1304,7 +1381,7 @@ export class MowerStatusCard extends LitElement {
         const device = this.device();
         const state = this.hass?.states[this.config!.entity];
         return (
-            this.config?.name ||
+            this.config?.name?.trim() ||
             device?.name_by_user ||
             device?.name ||
             (state && this.hass?.formatEntityName?.(state, [{ type: "device" }, { type: "entity" }])) ||
@@ -1335,10 +1412,6 @@ export class MowerStatusCard extends LitElement {
         );
     }
 
-    private moreInfo(entityId: string): void {
-        this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
-    }
-
     private timeZone(): string | undefined {
         return this.hass?.locale?.time_zone === "server" ? this.hass.config?.time_zone : undefined;
     }
@@ -1356,6 +1429,7 @@ export class MowerStatusCard extends LitElement {
         return [
             lookHeader,
             lookLine,
+            lookMessage,
             css`
                 /*
                  * A column of the card's height, its rows', with a gap between each two parts. What the rows leave over
@@ -1428,14 +1502,8 @@ export class MowerStatusCard extends LitElement {
                     display: flex;
                 }
 
-                .message {
-                    min-width: 0;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                    font-size: 13px;
-                    line-height: 20px;
-                    color: var(--secondary-text-color);
+                .look-disc ha-state-icon {
+                    display: flex;
                 }
 
                 .look-disc.success,
@@ -1461,6 +1529,16 @@ export class MowerStatusCard extends LitElement {
 
                 .unavailable .look-disc {
                     opacity: 0.5;
+                }
+
+                /* A hold on a touch screen would otherwise select the text, or open the browser's menu for the picture. */
+                .acts {
+                    user-select: none;
+                    -webkit-touch-callout: none;
+                }
+
+                .acts img {
+                    pointer-events: none;
                 }
 
                 /* The name opens the mower, and is underlined on hover as a text button is. */
@@ -1506,9 +1584,18 @@ export class MowerStatusCard extends LitElement {
                     width: var(--size);
                     height: var(--size);
                     flex: none;
-                    border-radius: 50%;
+                    position: relative;
                     display: grid;
                     place-items: center;
+                }
+
+                /* Cut open in the middle rather than covered, as a theme's card background may be see-through. */
+                .ring::before {
+                    content: "";
+                    position: absolute;
+                    inset: 0;
+                    border-radius: 50%;
+                    mask: radial-gradient(closest-side, transparent calc(100% - 7.5px), #000 calc(100% - 6.5px));
                     background: conic-gradient(
                         var(--ring-color) calc(var(--value) * 1%),
                         color-mix(in srgb, var(--secondary-text-color) 14%, transparent) 0
@@ -1518,8 +1605,6 @@ export class MowerStatusCard extends LitElement {
                 .ring > div {
                     width: calc(var(--size) - 14px);
                     height: calc(var(--size) - 14px);
-                    border-radius: 50%;
-                    background: var(--ha-card-background, var(--card-background-color, #fff));
                     display: grid;
                     place-content: center;
                     justify-items: center;
@@ -1845,7 +1930,7 @@ export class MowerStatusCard extends LitElement {
 
                 /* Where the card is too narrow for the main button's words beside its icon, the icon goes first. A card of 260 px. */
                 @container (max-width: 234px) {
-                    .main ha-icon {
+                    .buttons .main ha-icon {
                         display: none;
                     }
                 }
@@ -1930,11 +2015,11 @@ export class MowerStatusCard extends LitElement {
                 }
 
                 @media (hover: hover) {
-                    .name:hover {
+                    .name.acts:hover {
                         text-decoration: underline;
                     }
 
-                    .picture::after {
+                    .picture.acts::after {
                         content: "";
                         position: absolute;
                         inset: 0;
@@ -1942,7 +2027,7 @@ export class MowerStatusCard extends LitElement {
                         pointer-events: none;
                     }
 
-                    .picture:hover::after {
+                    .picture.acts:hover::after {
                         background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
                     }
 
@@ -1982,6 +2067,7 @@ const NOTICE_ICONS: Record<Notice["id"], string> = {
     error: "mdi:alert-circle-outline",
     positioning: "mdi:crosshairs-question",
     blade: "mdi:saw-blade",
+    missing: "mdi:help-circle-outline",
     rain: "mdi:weather-pouring",
     update: "mdi:update",
 };

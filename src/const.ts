@@ -18,5 +18,8 @@ export const FEATURE_PAUSE = 2;
 export const FEATURE_DOCK = 4;
 export const FEATURE_STOP = 8;
 
+/** The card's icon while there is no mower to take it from, and the ring's while it has no number. */
+export const DEFAULT_ICON = "mdi:robot-mower";
+
 /** Where HACS installs ha-mammotion-assets, whose pictures the card shows for a Mammotion mower when they are there. */
 export const MAMMOTION_ASSETS = "/hacsfiles/ha-mammotion-assets/dist/assets";

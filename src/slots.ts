@@ -186,6 +186,12 @@ export function resolveSlots(hass: HomeAssistant, config: MowerStatusCardConfig)
     return slots;
 }
 
+/** The entities the configuration names that Home Assistant doesn't have, each once. */
+export function missingEntities(hass: HomeAssistant, config: MowerStatusCardConfig): string[] {
+    const named = SLOTS.map((slot) => config.entities?.[slot]).filter((id): id is string => !!id && id !== NONE);
+    return [...new Set(named)].filter((id) => !hass.states[id]);
+}
+
 /**
  * What the editor writes: only the slots chosen differently from what was found, an emptied one as "none". A "none"
  * written earlier for a slot where nothing is found now stays, so editing another slot doesn't drop it.

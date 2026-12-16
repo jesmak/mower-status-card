@@ -1,4 +1,4 @@
-import type { LovelaceCardConfig } from "./hass";
+import type { ActionConfig, LovelaceCardConfig } from "./hass";
 
 /** The mower's companion entities the card can use, each found on its own or chosen in the editor. */
 export const SLOTS = [
@@ -37,13 +37,34 @@ export function removedOptions(config: object): string[] {
     return REMOVED_OPTIONS.filter((name) => name in config);
 }
 
-export interface MowerStatusCardConfig extends LovelaceCardConfig {
+/** `auto` is the mower entity's own icon, `custom` is `icon`, and no icon without one. */
+export const ICON_MODES = ["auto", "custom"] as const;
+type IconMode = (typeof ICON_MODES)[number];
+
+/** An icon without a mode is the user's own. */
+export function iconModeOf(config: Pick<MowerStatusCardConfig, "icon_mode" | "icon">): IconMode {
+    return config.icon_mode ?? (config.icon ? "custom" : "auto");
+}
+
+/** What a tap, a hold and a double tap do. A tap opens more-info by default, the others do nothing. */
+export interface ActionsConfig {
+    tap_action?: ActionConfig;
+    hold_action?: ActionConfig;
+    double_tap_action?: ActionConfig;
+}
+
+export interface MowerStatusCardConfig extends LovelaceCardConfig, ActionsConfig {
     /** The lawn_mower entity. */
     entity: string;
     /** The full card, the compact one without the ring or the picture, or a single line. */
     layout?: Layout;
-    /** Replaces the device's name. */
+    /** Replaces the device's name. One of only spaces is no name, and the mower's state takes its place. */
     name?: string;
+    icon_mode?: IconMode | null;
+    /** The user's own icon, with `icon_mode: custom`. */
+    icon?: string;
+    /** Whether the icon takes the colour of the mower's state. Left out, it does. */
+    icon_color?: boolean;
     /** A picture of the mower turns the card's picture layout on. False keeps the gauge layout even when one is found. */
     show_image?: boolean;
     /** A picture of its own: any address the browser can load, such as /local/mower.png. */
@@ -60,7 +81,7 @@ export interface MowerStatusCardConfig extends LovelaceCardConfig {
 
 /** Something wrong with the mower, shown as a pill or a mark. The most severe come first. */
 export interface Notice {
-    id: "error" | "positioning" | "blade" | "rain" | "update";
+    id: "error" | "positioning" | "blade" | "missing" | "rain" | "update";
     level: "red" | "amber" | "blue";
     /** Values for the pill's and the popup's texts. */
     values: Record<string, string>;
