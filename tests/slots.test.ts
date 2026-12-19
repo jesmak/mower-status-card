@@ -37,6 +37,14 @@ describe("detectSlots", () => {
         });
     });
 
+    it("goes by the registry it is given, not one it went through before", () => {
+        const hass = mockHass();
+        expect(detectSlots(hass, "lawn_mower.matti").battery).toBe("sensor.matti_battery");
+        const entities = { ...hass.entities };
+        delete entities["sensor.matti_battery"];
+        expect(detectSlots({ ...hass, entities }, "lawn_mower.matti").battery).toBeUndefined();
+    });
+
     it("finds nothing for a mower that has no device", () => {
         const hass = mockHass();
         hass.entities!["lawn_mower.matti"]!.device_id = null;

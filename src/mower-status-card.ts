@@ -108,6 +108,30 @@ function withUnit(text: string): string {
     return text.replace(/(\d) (?=\S)/g, "$1\u00a0");
 }
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** A date formatter for a language and options, made once and kept, as making one costs far more than using it. */
+function dateFormat(language: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+    const key = `${language} ${JSON.stringify(options)}`;
+    let format = dateFormats.get(key);
+    if (!format) {
+        format = new Intl.DateTimeFormat(language, options);
+        dateFormats.set(key, format);
+    }
+    return format;
+}
+
+const percentFormats = new Map<string, Intl.NumberFormat>();
+
+function percentFormat(language: string): Intl.NumberFormat {
+    let format = percentFormats.get(language);
+    if (!format) {
+        format = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 0 });
+        percentFormats.set(language, format);
+    }
+    return format;
+}
+
 /** The rows each layout takes in a sections view, from the narrowest width it is made for to the widest. */
 const ROWS: Record<Layout, number> = { full: 4, compact: 3, line: 1 };
 
@@ -1267,9 +1291,7 @@ export class MowerStatusCard extends LitElement {
         const timeZone = this.timeZone();
         // The calendar day as a number, so "yesterday" holds on the 23- and 25-hour days of the clock changes too.
         const dayNumber = (value: number) => {
-            const parts = new Intl.DateTimeFormat("en", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(
-                value,
-            );
+            const parts = dateFormat("en", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(value);
             const part = (type: string) => Number(parts.find((entry) => entry.type === type)?.value);
             return Date.UTC(part("year"), part("month") - 1, part("day")) / 86_400_000;
         };
@@ -1281,16 +1303,16 @@ export class MowerStatusCard extends LitElement {
                 : format === "24"
                   ? false
                   : format === "system"
-                    ? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12
+                    ? dateFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12
                     : undefined;
-        const clock = new Intl.DateTimeFormat(this.language(), { timeZone, hour: "numeric", minute: "2-digit", hour12 }).format(time);
+        const clock = dateFormat(this.language(), { timeZone, hour: "numeric", minute: "2-digit", hour12 }).format(time);
         const daysAgo = dayNumber(Date.now()) - dayNumber(time);
         const day =
             daysAgo === 0
                 ? this.text("when.today")
                 : daysAgo === 1
                   ? this.text("when.yesterday")
-                  : new Intl.DateTimeFormat(this.language(), { timeZone, weekday: "short", day: "numeric", month: "numeric" }).format(time);
+                  : dateFormat(this.language(), { timeZone, weekday: "short", day: "numeric", month: "numeric" }).format(time);
         return { day, time: this.text("when.time", { clock }) };
     }
 
@@ -1300,7 +1322,7 @@ export class MowerStatusCard extends LitElement {
 
     /** "46 %" in Finnish, "46%" in English: each language's own way, as Home Assistant writes the battery. */
     private percent(value: number): string {
-        return new Intl.NumberFormat(this.language(), { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
+        return percentFormat(this.language()).format(value / 100);
     }
 
     private duration(minutes: number | null): string | null {

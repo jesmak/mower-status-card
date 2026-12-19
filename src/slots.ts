@@ -139,16 +139,30 @@ export function platformOf(hass: HomeAssistant, mower: string): string | undefin
     return hass.entities?.[mower]?.platform;
 }
 
+/** Each entity registry's mowers' other entities, so the registry is gone through once, not at every state change. */
+const onDevice = new WeakMap<NonNullable<HomeAssistant["entities"]>, Map<string, string[]>>();
+
 /** The other entities on the mower's device, hidden ones last, so a found slot is one the user still sees. */
 function deviceEntities(hass: HomeAssistant, mower: string): string[] {
-    const deviceId = hass.entities?.[mower]?.device_id;
-    if (!deviceId || !hass.entities) {
+    const registry = hass.entities;
+    const deviceId = registry?.[mower]?.device_id;
+    if (!deviceId || !registry) {
         return [];
     }
-    return Object.values(hass.entities)
-        .filter((entry) => !!entry && entry.device_id === deviceId && entry.entity_id !== mower)
-        .sort((a, b) => Number(!!a?.hidden) - Number(!!b?.hidden) || a!.entity_id.localeCompare(b!.entity_id))
-        .map((entry) => entry!.entity_id);
+    let mowers = onDevice.get(registry);
+    if (!mowers) {
+        mowers = new Map();
+        onDevice.set(registry, mowers);
+    }
+    let found = mowers.get(mower);
+    if (!found) {
+        found = Object.values(registry)
+            .filter((entry) => !!entry && entry.device_id === deviceId && entry.entity_id !== mower)
+            .sort((a, b) => Number(!!a?.hidden) - Number(!!b?.hidden) || a!.entity_id.localeCompare(b!.entity_id))
+            .map((entry) => entry!.entity_id);
+        mowers.set(mower, found);
+    }
+    return found;
 }
 
 /** What the card finds by itself for each slot. */

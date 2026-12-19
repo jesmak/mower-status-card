@@ -1134,12 +1134,24 @@ function domain(entityId) {
 function platformOf(hass, mower) {
   return hass.entities?.[mower]?.platform;
 }
+var onDevice = /* @__PURE__ */ new WeakMap();
 function deviceEntities(hass, mower) {
-  const deviceId = hass.entities?.[mower]?.device_id;
-  if (!deviceId || !hass.entities) {
+  const registry2 = hass.entities;
+  const deviceId = registry2?.[mower]?.device_id;
+  if (!deviceId || !registry2) {
     return [];
   }
-  return Object.values(hass.entities).filter((entry) => !!entry && entry.device_id === deviceId && entry.entity_id !== mower).sort((a3, b3) => Number(!!a3?.hidden) - Number(!!b3?.hidden) || a3.entity_id.localeCompare(b3.entity_id)).map((entry) => entry.entity_id);
+  let mowers = onDevice.get(registry2);
+  if (!mowers) {
+    mowers = /* @__PURE__ */ new Map();
+    onDevice.set(registry2, mowers);
+  }
+  let found = mowers.get(mower);
+  if (!found) {
+    found = Object.values(registry2).filter((entry) => !!entry && entry.device_id === deviceId && entry.entity_id !== mower).sort((a3, b3) => Number(!!a3?.hidden) - Number(!!b3?.hidden) || a3.entity_id.localeCompare(b3.entity_id)).map((entry) => entry.entity_id);
+    mowers.set(mower, found);
+  }
+  return found;
 }
 function detectSlots(hass, mower) {
   const entities = deviceEntities(hass, mower);
@@ -1966,6 +1978,25 @@ function storedDismissal(entityId) {
 }
 function withUnit(text) {
   return text.replace(/(\d) (?=\S)/g, "$1\xA0");
+}
+var dateFormats = /* @__PURE__ */ new Map();
+function dateFormat(language, options) {
+  const key = `${language} ${JSON.stringify(options)}`;
+  let format = dateFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(language, options);
+    dateFormats.set(key, format);
+  }
+  return format;
+}
+var percentFormats = /* @__PURE__ */ new Map();
+function percentFormat(language) {
+  let format = percentFormats.get(language);
+  if (!format) {
+    format = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 0 });
+    percentFormats.set(language, format);
+  }
+  return format;
 }
 var ROWS = { full: 4, compact: 3, line: 1 };
 var MIN_COLUMNS = 9;
@@ -2924,17 +2955,15 @@ var MowerStatusCard = class extends i4 {
   whenParts(time) {
     const timeZone = this.timeZone();
     const dayNumber = (value) => {
-      const parts = new Intl.DateTimeFormat("en", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(
-        value
-      );
+      const parts = dateFormat("en", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(value);
       const part = (type) => Number(parts.find((entry) => entry.type === type)?.value);
       return Date.UTC(part("year"), part("month") - 1, part("day")) / 864e5;
     };
     const format = this.hass?.locale?.time_format;
-    const hour12 = format === "12" ? true : format === "24" ? false : format === "system" ? new Intl.DateTimeFormat(void 0, { hour: "numeric" }).resolvedOptions().hour12 : void 0;
-    const clock = new Intl.DateTimeFormat(this.language(), { timeZone, hour: "numeric", minute: "2-digit", hour12 }).format(time);
+    const hour12 = format === "12" ? true : format === "24" ? false : format === "system" ? dateFormat(void 0, { hour: "numeric" }).resolvedOptions().hour12 : void 0;
+    const clock = dateFormat(this.language(), { timeZone, hour: "numeric", minute: "2-digit", hour12 }).format(time);
     const daysAgo = dayNumber(Date.now()) - dayNumber(time);
-    const day = daysAgo === 0 ? this.text("when.today") : daysAgo === 1 ? this.text("when.yesterday") : new Intl.DateTimeFormat(this.language(), { timeZone, weekday: "short", day: "numeric", month: "numeric" }).format(time);
+    const day = daysAgo === 0 ? this.text("when.today") : daysAgo === 1 ? this.text("when.yesterday") : dateFormat(this.language(), { timeZone, weekday: "short", day: "numeric", month: "numeric" }).format(time);
     return { day, time: this.text("when.time", { clock }) };
   }
   whenText(time) {
@@ -2942,7 +2971,7 @@ var MowerStatusCard = class extends i4 {
   }
   /** "46 %" in Finnish, "46%" in English: each language's own way, as Home Assistant writes the battery. */
   percent(value) {
-    return new Intl.NumberFormat(this.language(), { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
+    return percentFormat(this.language()).format(value / 100);
   }
   duration(minutes) {
     if (minutes === null || minutes <= 0) {
