@@ -2406,7 +2406,8 @@ var MowerStatusCard = class extends i4 {
     const nameless = !!this.config.name && !this.config.name.trim();
     const title = nameless ? state : this.name();
     return b2`<div class="look-header">
-            ${this.disc(mower)} ${this.opener("look-title name", title, b2`${title}`)}
+            ${this.disc(mower)}
+            <div class="look-title name" title=${title || A}>${title}</div>
             ${nameless ? A : b2`<span class="state-pill ${this.stateTone()}">${state}</span>`}
         </div>`;
   }
@@ -3177,7 +3178,7 @@ var MowerStatusCard = class extends i4 {
                     pointer-events: none;
                 }
 
-                /* The name opens the mower, and is underlined on hover as a text button is. */
+                /* The title, and the state on a line, which opens the mower and is underlined on hover as a text button is. */
                 .name {
                     min-width: 0;
                     overflow: hidden;

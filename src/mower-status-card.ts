@@ -564,7 +564,8 @@ export class MowerStatusCard extends LitElement {
         const nameless = !!this.config!.name && !this.config!.name.trim();
         const title = nameless ? state : this.name();
         return html`<div class="look-header">
-            ${this.disc(mower)} ${this.opener("look-title name", title, html`${title}`)}
+            ${this.disc(mower)}
+            <div class="look-title name" title=${title || nothing}>${title}</div>
             ${nameless ? nothing : html`<span class="state-pill ${this.stateTone()}">${state}</span>`}
         </div>`;
     }
@@ -1563,7 +1564,7 @@ export class MowerStatusCard extends LitElement {
                     pointer-events: none;
                 }
 
-                /* The name opens the mower, and is underlined on hover as a text button is. */
+                /* The title, and the state on a line, which opens the mower and is underlined on hover as a text button is. */
                 .name {
                     min-width: 0;
                     overflow: hidden;

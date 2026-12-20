@@ -624,20 +624,20 @@ describe("mower-status-card", () => {
         expect(root(element).querySelector(".ring")).not.toBeNull();
     });
 
-    it("opens the mower from its name and its picture, and leaves the distance out while mowing", async () => {
+    it("opens the mower from its picture and not its name, and leaves the distance out while mowing", async () => {
         const element = await card(mockHass({ "lawn_mower.matti": { state: "mowing" } }), { show_image: true, image: "/local/mower.png" });
         const opened = vi.fn();
         element.addEventListener("hass-action", (event) => opened((event as CustomEvent).detail));
-        root(element).querySelector<HTMLButtonElement>(".look-title")!.click();
+        root(element).querySelector<HTMLElement>(".look-title")!.click();
         root(element).querySelector<HTMLButtonElement>(".picture")!.click();
         // With no tap_action Home Assistant opens the entity's more-info.
         const tap = { config: { entity: "lawn_mower.matti" }, action: "tap" };
-        expect(opened.mock.calls).toEqual([[tap], [tap]]);
+        expect(opened.mock.calls).toEqual([[tap]]);
         expect(text(root(element).querySelector(".look-title"))).toBe("Matti");
         expect(text(root(element).querySelector(".texts"))).not.toContain("yhteensä");
     });
 
-    it("runs the card's own action for a hold on the name, and gives no button when none of them does anything", async () => {
+    it("runs the card's own action for a hold on a line's state, and gives no button when none of them does anything", async () => {
         const toggle = { action: "toggle" };
         const element = await card(mockHass(), { hold_action: toggle, layout: "line" });
         const acted = vi.fn();
@@ -649,9 +649,13 @@ describe("mower-status-card", () => {
         name.dispatchEvent(new PointerEvent("pointerup"));
         name.click();
         expect(acted.mock.calls).toEqual([[{ config: { entity: "lawn_mower.matti", hold_action: toggle }, action: "hold" }]]);
-        const still = await card(mockHass(), { tap_action: { action: "none" }, show_image: true, image: "/local/mower.png" });
-        expect(root(still).querySelector("button.name, button.picture")).toBeNull();
-        expect(text(root(still).querySelector(".name"))).toBe("Matti");
+        const none = { tap_action: { action: "none" } };
+        const line = await card(mockHass(), { ...none, layout: "line" });
+        expect(root(line).querySelector(".name")).not.toBeNull();
+        expect(root(line).querySelector("button.name")).toBeNull();
+        const full = await card(mockHass(), { ...none, show_image: true, image: "/local/mower.png" });
+        expect(root(full).querySelector(".picture")).not.toBeNull();
+        expect(root(full).querySelector("button.picture")).toBeNull();
     });
 
     it("draws the mower's own icon, one of the user's, or none, in the state's colour unless told not to", async () => {
