@@ -1,4 +1,4 @@
-/*! mower-status-card 2.0.0 | MIT License */
+/*! mower-status-card 2.0.1 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -659,7 +659,7 @@ var GestureDetector = class {
 };
 
 // src/const.ts
-var CARD_VERSION = "2.0.0";
+var CARD_VERSION = "2.0.1";
 var ERROR_FRESH_MS = 24 * 36e5;
 var HISTORY_DAYS = 10;
 var TICK_MS = 6e4;
@@ -3073,6 +3073,8 @@ var MowerStatusCard = class extends i4 {
                  * widens the gaps first, by up to 12 px each, and the edges above and below take the rest.
                  */
                 ha-card {
+                    /* The icons' size where a part doesn't set its own. */
+                    --mdc-icon-size: 16px;
                     box-sizing: border-box;
                     /* ha-card's own transition covers every property, so the card would change size slowly. */
                     transition: none;
@@ -3134,7 +3136,6 @@ var MowerStatusCard = class extends i4 {
                 }
 
                 ha-icon {
-                    --mdc-icon-size: 16px;
                     flex: none;
                     display: flex;
                 }
@@ -3507,7 +3508,7 @@ var MowerStatusCard = class extends i4 {
                     background: var(--state);
                 }
 
-                /* The buttons: the main one a filled pill in the primary colour, cancel and dock round, all 44 px. */
+                /* The buttons: the main one a filled pill in the primary colour, cancel and dock round, all 36 px. */
                 .buttons {
                     flex: none;
                     display: flex;
@@ -3515,10 +3516,21 @@ var MowerStatusCard = class extends i4 {
                     min-width: 0;
                 }
 
+                /* A press just outside a button counts too, to the middle of the gap, so a finger has 44 px. */
+                .buttons > button {
+                    position: relative;
+                }
+
+                .buttons > button::after {
+                    content: "";
+                    position: absolute;
+                    inset: -4px;
+                }
+
                 .main {
                     flex: 1 1 auto;
                     min-width: 0;
-                    height: 44px;
+                    height: 36px;
                     display: flex;
                     align-items: center;
                     justify-content: center;
@@ -3528,7 +3540,7 @@ var MowerStatusCard = class extends i4 {
                     font-weight: 500;
                     color: var(--text-primary-color, #fff);
                     background: var(--primary-color);
-                    --mdc-icon-size: 20px;
+                    --mdc-icon-size: 18px;
                 }
 
                 .main span {
@@ -3542,12 +3554,12 @@ var MowerStatusCard = class extends i4 {
                     flex: none;
                     display: grid;
                     place-items: center;
-                    width: 44px;
-                    height: 44px;
+                    width: 36px;
+                    height: 36px;
                     border-radius: 50%;
                     color: var(--primary-text-color);
                     background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
-                    --mdc-icon-size: 20px;
+                    --mdc-icon-size: 18px;
                 }
 
                 .round.stop {

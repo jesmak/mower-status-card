@@ -1,6 +1,6 @@
 {
     "name": "mower-status-card",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "description": "Home Assistant dashboard card for a robotic lawn mower, with its state, battery, the task under way, its problems and its buttons",
     "keywords": [
         "home-assistant",
