@@ -174,6 +174,7 @@ describe("mower-status-card", () => {
         expect(text(named.querySelector(".look-title"))).toBe("Otto");
         expect(named.querySelector(".state-pill")).toBeNull();
         expect(text((await missing({ name: " " })).querySelector(".look-title"))).toBe("");
+        expect(text((await missing({ name: 2026 as unknown as string })).querySelector(".look-title"))).toBe("2026");
         expect((await missing({ icon_mode: "custom" })).querySelector(".look-header")).toBeNull();
         const line = await missing({ name: "Otto", icon: "mdi:grass", layout: "line" });
         expect(line.querySelector(".look-disc")).toBeNull();

@@ -268,7 +268,8 @@ export class MowerStatusCard extends LitElement {
         if (config.icon_color != null && typeof config.icon_color !== "boolean") {
             throw new Error(translate(language, "common.invalid_icon_color"));
         }
-        this.config = { ...config };
+        // YAML reads a name such as 2026 as a number.
+        this.config = { ...config, name: config.name == null ? undefined : String(config.name) };
     }
 
     public getCardSize(): number {

@@ -2155,7 +2155,7 @@ var MowerStatusCard = class extends i4 {
     if (config.icon_color != null && typeof config.icon_color !== "boolean") {
       throw new Error(translate(language, "common.invalid_icon_color"));
     }
-    this.config = { ...config };
+    this.config = { ...config, name: config.name == null ? void 0 : String(config.name) };
   }
   getCardSize() {
     return ROWS[this.kind()];
